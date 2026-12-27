@@ -157,7 +157,7 @@ const World = {
     if (c.width !== size.x * k || c.height !== size.y * k) { c.width = size.x * k; c.height = size.y * k; }
     x.setTransform(k, 0, 0, k, 0, 0); x.clearRect(0, 0, size.x, size.y);
     // 전국 지도는 윤곽이 보이게 안개를 조금 옅게
-    x.fillStyle = this.view === "nation" ? "rgba(16,16,16,.56)" : "rgba(16,16,16,.86)"; x.fillRect(0, 0, size.x, size.y);
+    x.fillStyle = this.view === "nation" ? "rgba(16,16,16,.7)" : "rgba(16,16,16,.86)"; x.fillRect(0, 0, size.x, size.y);
     x.globalCompositeOperation = "destination-out";
     const px = (lat, lng) => this.map.latLngToContainerPoint([lat, lng]);
     const mid = this.map.getCenter(), r = Math.abs(px(mid.lat + CLEAR / 111195, mid.lng).y - px(mid.lat, mid.lng).y) * 1.35 < 26 ? 26 : Math.abs(px(mid.lat + CLEAR / 111195, mid.lng).y - px(mid.lat, mid.lng).y) * 1.35; // 멀리서 봐도 길이 보이게
@@ -171,13 +171,13 @@ const World = {
       x.fillStyle = g; x.beginPath(); x.arc(p.x, p.y, r, 0, 7); x.fill();
     });
     if (!this.tiles) { // 지도를 못 불러오면 200m 격자로 대신 표시
-      x.globalCompositeOperation = "destination-over"; x.strokeStyle = "#454545"; x.lineWidth = 4; x.beginPath();
+      x.globalCompositeOperation = "destination-over"; x.strokeStyle = "#fff"; x.lineWidth = 5; x.beginPath();
       const g = 200 / 111195, h = g / Math.cos(37.55 * RAD), b = this.map.getBounds();
       if (this.map.getZoom() > 12) {
         for (let v = Math.floor(b.getSouth() / g) * g; v < b.getNorth(); v += g) { const y = px(v, mid.lng).y; x.moveTo(0, y); x.lineTo(size.x, y); }
         for (let v = Math.floor(b.getWest() / h) * h; v < b.getEast(); v += h) { const q = px(mid.lat, v).x; x.moveTo(q, 0); x.lineTo(q, size.y); }
       }
-      x.stroke(); x.fillStyle = "#343434"; x.fillRect(0, 0, size.x, size.y);
+      x.stroke(); x.fillStyle = "#CFE6D2"; x.fillRect(0, 0, size.x, size.y);
     }
     x.globalCompositeOperation = "source-over"; x.textAlign = "center"; x.textBaseline = "middle"; x.font = "600 14px Rubik, sans-serif";
     const dot = (p, radius, fill, line, edge) => { x.beginPath(); x.arc(p.x, p.y, radius, 0, 7); x.fillStyle = fill; x.fill(); if (line) { x.lineWidth = line; x.strokeStyle = edge || "#CFE66E"; x.stroke(); } };
