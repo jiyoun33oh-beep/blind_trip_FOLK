@@ -4,7 +4,7 @@
 const AI = {
   ready: true, // false로 바꾸면 채팅이 꺼지고 원래 상황 버튼이 나옵니다. 내 PC(localhost)에서는 false여도 채팅이 보입니다.
   url: "https://blindtripfolk.vercel.app/api/understand", // Vercel 배포 주소
-  log: [], offer: null, before: null, rainAt: null, turn: 0, // 대화, 제안 중인 조건, 되돌릴 일정
+  log: [], offer: null, before: null, rainAt: null, turn: 0, place: null, // 대화, 제안 중인 조건, 되돌릴 일정, 대화 중인 장소 순서
   HELLO: "지금 어때요? 날씨, 몸 상태, 하고 싶은 것을 편하게 말해 주세요.",
   TAGS: ["자연", "책과 전시", "오래된 골목", "손으로 체험", "사진"],
 
@@ -89,14 +89,11 @@ const AI = {
     const box = document.getElementById("said"); if (box) box.value = "";
     this.paint();
     let a; try { a = await this.ask(text, history); } catch (e) { a = this.guess(text); }
-    if (turn !== this.turn) return; // 새 여행이 시작됐으면 늦은 답은 버림
+    if (turn !== this.turn || s.at !== at) return; // 그 사이 도착했거나 새 여행이 시작됐으면 늦은 답은 버림
     ui.thinking = false;
-    if (s.at !== at) this.log.push({ who: "ai", text: "그 사이 도착했네요. 다음 장소를 바꾸고 싶으면 다시 말해 주세요." });
-    else {
-      const result = a.action === "change" ? this.change(a.needs) : a.action === "undo" ? this.undo() : "";
-      this.offer = null;
-      this.log.push({ who: "ai", text: [a.reply, result].filter(Boolean).join(" ") || "조금만 더 알려주세요.", done: s.ids !== before });
-    }
+    const result = a.action === "change" ? this.change(a.needs) : a.action === "undo" ? this.undo() : "";
+    this.offer = null;
+    this.log.push({ who: "ai", text: [a.reply, result].filter(Boolean).join(" ") || "조금만 더 알려주세요.", done: s.ids !== before });
     if (s.screen !== "trip") return save();
     const typing = document.activeElement && document.activeElement.id === "said";
     if (s.ids !== before) render(); else this.paint();
@@ -105,7 +102,7 @@ const AI = {
 
   bubbles() {
     const list = [{ who: "ai", text: this.HELLO }, ...this.log];
-    return list.map((m) => `<p class="${m.who}${m.done ? " done" : ""}">${esc(m.text)}</p>`).join("") + (ui.thinking ? `<p class="ai">생각하고 있어요.</p>` : "");
+    return list.map((m) => `<p class="${m.who}${m.done ? " moved" : ""}">${esc(m.text)}</p>`).join("") + (ui.thinking ? `<p class="ai">생각하고 있어요.</p>` : "");
   },
   // 대화 부분만 다시 그림. 화면 전체를 그리면 휴대폰 키보드가 닫히기 때문
   paint() {
@@ -114,6 +111,7 @@ const AI = {
     document.querySelectorAll("#say button, .stick").forEach((b) => { b.disabled = ui.thinking || World.walking; });
   },
   box(credit) {
+    if (this.place !== s.at) { this.reset(); this.place = s.at; } // 다음 장소에 도착하면 이전 대화를 지움
     if (ui.rain && this.rainAt !== s.at) { this.rainAt = s.at; this.offer = ["실내"]; this.log.push({ who: "ai", text: "지금 비가 와요. 다음 장소가 야외인데, 실내로 바꿀까요?" }); }
     return `<section class="talk"><h2>여행 친구와 대화하기</h2><div id="ailog" role="log" tabindex="0" aria-label="AI와 나눈 대화">${this.bubbles()}</div>
       <form id="say"><input id="said" aria-label="AI에게 할 말" maxlength="100" autocomplete="off" placeholder="비 오는데 배도 고파" value="${esc(ui.said)}"><button class="chip"${ui.thinking ? " disabled" : ""}>보내기</button></form>${credit}</section>`;
@@ -134,7 +132,7 @@ const AI = {
       #ailog p { max-width: 86%; padding: 10px 14px; border-radius: 18px; overflow-wrap: anywhere; }
       #ailog .ai { align-self: flex-start; background: var(--deep); border-bottom-left-radius: 4px; }
       #ailog .me { align-self: flex-end; background: var(--mint); color: var(--ink); border-bottom-right-radius: 4px; }
-      #ailog .done { box-shadow: inset 0 0 0 2px var(--peach); }`;
+      #ailog .moved { box-shadow: inset 0 0 0 2px var(--peach); }`;
     document.head.append(css);
     if (s.screen === "trip") window.render();
   }
