@@ -13,7 +13,8 @@ const INN_AT = {
   gyeongju: { name: "황리단길", lat: 35.8370, lng: 129.2100 }, busan: { name: "서면", lat: 35.1577, lng: 129.0592 }, yeosu: { name: "이순신광장", lat: 34.7390, lng: 127.7360 }
 };
 const isNight = (c) => c.time === "1박 2일";
-const innOf = (region) => INN_AT[region.id];
+// 여행자가 지도에서 찾은 숙소(s.c.innAt)가 있으면 그 위치를, 없으면 숙소가 모인 동네를 씀
+const innOf = (region) => { const mine = typeof s === "undefined" ? null : s.c.innAt; return mine && mine.region === region.id ? mine : INN_AT[region.id]; };
 const innKind = (c) => (INNS[c.inn] ? c.inn : "게스트하우스");
 const innCost = (c, kind) => Math.round(INNS[kind || innKind(c)] * ([5, 6].includes(new Date(c.date + "T12:00").getDay()) ? 1.2 : 1) / 1000) * 1000;
 const DAY = 1440, MORNING = DAY + 570, BED = 22 * 60; // 둘째 날은 아침 9시 30분에 숙소에서 출발, 첫날은 밤 10시 전에 숙소 도착

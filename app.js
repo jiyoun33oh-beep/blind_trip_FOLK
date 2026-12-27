@@ -135,7 +135,7 @@ const screens = {
     <div class="dock"><button class="main stick" data-do="${!s.city ? "openCity" : demo ? "ride" : "inCity"}">${!s.city ? icon("eye") + "도시 열어보기" : demo ? icon("train") + "시연: " + city.station.name + "으로 이동" : icon("pin") + city.station.name + "에 도착했어요"}</button></div>`
     : needInn() ? `<section class="next${rise}"><h2>첫째 날의 마지막</h2><p class="clue">${esc(s.c.innName || innOf(city).name + " 근처 숙소")}에서 하룻밤</p>
       <div class="way"><i id="needle">${icon("needle")}</i><b id="compass"></b></div>${Guide.box(innOf(city))}
-      <div class="tags"><span>${icon("home")}${innKind(s.c)}</span><span>${icon("wallet")}${s.c.real && s.c.real.lodging !== undefined ? "" : "약 "}${won(costs(s.c, city).lodging)}</span></div><p>${s.c.innName ? "화살표는 " + innOf(city).name + " 쪽을 가리켜요. 자세한 길은 숙소 주소로 확인하세요." : "숙소가 모인 동네를 알려드려요."} 내일은 여기에서 출발해요.</p></section>
+      <div class="tags"><span>${icon("home")}${innKind(s.c)}</span><span>${icon("wallet")}${s.c.real && s.c.real.lodging !== undefined ? "" : "약 "}${won(costs(s.c, city).lodging)}</span></div><p>${s.c.innAt ? "지도에서 찾은 숙소 위치로 안내해요." : s.c.innName ? "화살표는 " + innOf(city).name + " 쪽을 가리켜요. 자세한 길은 숙소 주소로 확인하세요." : "숙소가 모인 동네를 알려드려요."} 내일은 여기에서 출발해요.</p></section>
     <div class="dock"><button class="main stick" data-do="${demo ? "walk" : "sleep"}">${icon(demo ? "walk" : "home")}${demo ? "시연: 숙소까지 이동" : "숙소에 도착했어요"}</button></div>`
     : next ? `<section class="next${rise}"><h2>안개 너머 ${p ? "다음" : "첫"} 장소</h2><p class="clue">${esc(next.hint)}</p>
       <div class="way"><i id="needle">${icon("needle")}</i><b id="compass"></b></div>${Guide.box(next)}
@@ -185,8 +185,10 @@ function render() {
   else if (slot) {
     const ticket = s.screen === "ticket", all = ticket && ui.open, stops = all ? route() : route().slice(0, s.at + 1), far = s.city < 2 && !all;
     World.setRegion(region());
-    World.hideMe = s.screen === "record";
-    World.mount(slot, stops, all || s.screen === "record" ? "stops" : far ? "nation" : ticket ? "area" : "", all ? [region().station, ...route()] : far ? (World.walking ? World.extra.map(([lat, lng]) => ({ lat, lng })) : [s.c.from]) : []);
+    World.hideMe = s.screen === "record" || !!(ticket && s.c.innAt && isNight(s.c) && s.city && !all);
+    const inn = s.c.innAt && isNight(s.c) && s.city && !all && s.screen !== "record" ? innOf(region()) : null, near = ticket && inn; // 찾은 숙소는 깃발로 표시
+    World.mount(slot, stops, near ? "area" : all || s.screen === "record" ? "stops" : far ? "nation" : ticket ? "area" : "", near ? [inn] : all ? [region().station, ...route()] : far ? (World.walking ? World.extra.map(([lat, lng]) => ({ lat, lng })) : [s.c.from]) : [], inn && (near || !far) ? [inn] : []);
+    if (near) World.map.setView([inn.lat, inn.lng], 14, { animate: false });
   }
   } catch (e) { console.warn("지도를 그리지 못했습니다.", e); World.mapFail(true); }
   if (slot && s.screen !== "home") hud();
@@ -272,7 +274,7 @@ function openShared() {
     const t = Together.ready && !s.started ? Together.read() : null; if (!t) return;
     const ids = t.ids.map(Number), c = t.c;
     if (new Set(ids).size !== 3 || ids.some((id) => !PLACES.find((p) => p.id === id)) || new Set(ids.map((id) => PLACES.find((p) => p.id === id).region)).size !== 1 || !/^\d{4}-\d{2}-\d{2}$/.test(c.date) || !/^\d{2}:\d{2}$/.test(c.start) || !HOURS[c.time] || !BUDGETS[c.budget]) return;
-    Object.assign(s, { ids, city: 0, at: -1, screen: "ticket" }); s.c.real = {}; s.c.innName = "";
+    Object.assign(s, { ids, city: 0, at: -1, screen: "ticket" }); s.c.real = {}; s.c.innName = ""; s.c.innAt = null;
     Object.assign(s.c, { date: c.date, start: c.start, time: c.time, budget: c.budget, pace: c.pace === "부지런하게" ? "부지런하게" : "느긋하게" });
     history.replaceState(null, "", location.pathname + location.search); // 새로고침할 때 같은 링크가 다시 열리지 않게
   } catch (e) {}
@@ -297,7 +299,7 @@ addEventListener("online", () => { if (!World.note().hidden) actions.mapRetry();
 function go(screen) { s.screen = screen; ui.check = null; asks++; AI.turn++; // 이전 AI 요청의 답은 버림
   ui.message = ""; ui.info = ""; ui.mood = ""; ui.said = ""; ui.asked = ""; ui.thinking = false; render(); scrollTo(0, 0); }
 function draw() {
-  s.c.real = {}; s.c.innName = ''; // 새 도시를 뽑으면 직접 적은 금액과 숙소는 지움
+  s.c.real = {}; s.c.innName = ''; s.c.innAt = null; // 새 도시를 뽑으면 직접 적은 금액과 숙소는 지움
   const r = drawPlaces(s.c);
   if (!r) return go("relax");
   Object.assign(s, { ids: r.map((p) => p.id), prep: [], city: 0, at: -1, notes: ["", "", ""], changed: [], started: false, slept: false });
