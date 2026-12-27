@@ -157,7 +157,7 @@ const World = {
     if (c.width !== size.x * k || c.height !== size.y * k) { c.width = size.x * k; c.height = size.y * k; }
     x.setTransform(k, 0, 0, k, 0, 0); x.clearRect(0, 0, size.x, size.y);
     // 전국 지도는 윤곽이 보이게 안개를 조금 옅게
-    x.fillStyle = this.view === "nation" ? "rgba(15,34,51,.8)" : "rgba(15,34,51,.9)"; x.fillRect(0, 0, size.x, size.y);
+    x.fillStyle = this.view === "nation" ? "rgba(16,16,16,.56)" : "rgba(16,16,16,.86)"; x.fillRect(0, 0, size.x, size.y);
     x.globalCompositeOperation = "destination-out";
     const px = (lat, lng) => this.map.latLngToContainerPoint([lat, lng]);
     const mid = this.map.getCenter(), r = Math.abs(px(mid.lat + CLEAR / 111195, mid.lng).y - px(mid.lat, mid.lng).y) * 1.35 < 26 ? 26 : Math.abs(px(mid.lat + CLEAR / 111195, mid.lng).y - px(mid.lat, mid.lng).y) * 1.35; // 멀리서 봐도 길이 보이게
@@ -171,29 +171,29 @@ const World = {
       x.fillStyle = g; x.beginPath(); x.arc(p.x, p.y, r, 0, 7); x.fill();
     });
     if (!this.tiles) { // 지도를 못 불러오면 200m 격자로 대신 표시
-      x.globalCompositeOperation = "destination-over"; x.strokeStyle = "#fff"; x.lineWidth = 5; x.beginPath();
+      x.globalCompositeOperation = "destination-over"; x.strokeStyle = "#454545"; x.lineWidth = 4; x.beginPath();
       const g = 200 / 111195, h = g / Math.cos(37.55 * RAD), b = this.map.getBounds();
       if (this.map.getZoom() > 12) {
         for (let v = Math.floor(b.getSouth() / g) * g; v < b.getNorth(); v += g) { const y = px(v, mid.lng).y; x.moveTo(0, y); x.lineTo(size.x, y); }
         for (let v = Math.floor(b.getWest() / h) * h; v < b.getEast(); v += h) { const q = px(mid.lat, v).x; x.moveTo(q, 0); x.lineTo(q, size.y); }
       }
-      x.stroke(); x.fillStyle = "#CFE6D2"; x.fillRect(0, 0, size.x, size.y);
+      x.stroke(); x.fillStyle = "#343434"; x.fillRect(0, 0, size.x, size.y);
     }
-    x.globalCompositeOperation = "source-over"; x.textAlign = "center"; x.textBaseline = "middle"; x.font = "20px 'Do Hyeon', sans-serif";
-    const dot = (p, radius, fill, line) => { x.beginPath(); x.arc(p.x, p.y, radius, 0, 7); x.fillStyle = fill; x.fill(); if (line) { x.lineWidth = line; x.strokeStyle = "#F6F0E2"; x.stroke(); } };
+    x.globalCompositeOperation = "source-over"; x.textAlign = "center"; x.textBaseline = "middle"; x.font = "600 14px Rubik, sans-serif";
+    const dot = (p, radius, fill, line, edge) => { x.beginPath(); x.arc(p.x, p.y, radius, 0, 7); x.fillStyle = fill; x.fill(); if (line) { x.lineWidth = line; x.strokeStyle = edge || "#CFE66E"; x.stroke(); } };
     (this.stops || []).forEach((s, i, all) => {
       const p = px(s.lat, s.lng), fresh = !this.view && i === all.length - 1 && this.foundAt;
-      if (fresh) { const t = ease(this.foundAt, 1100); if (t < 1) { x.beginPath(); x.arc(p.x, p.y, 16 + 70 * t, 0, 7); x.lineWidth = 3; x.strokeStyle = "rgba(255,122,89," + (1 - t) + ")"; x.stroke(); } }
-      dot(p, 16 * (fresh ? .4 + .6 * ease(this.foundAt, 500) : 1), "#14222E", 2.5); x.fillStyle = "#F6F0E2"; x.fillText(i + 1, p.x, p.y + 1);
+      if (fresh) { const t = ease(this.foundAt, 1100); if (t < 1) { x.beginPath(); x.arc(p.x, p.y, 14 + 54 * t, 0, 7); x.lineWidth = 1.5; x.strokeStyle = "rgba(207,230,110," + (1 - t) + ")"; x.stroke(); } }
+      dot(p, 14 * (fresh ? .4 + .6 * ease(this.foundAt, 500) : 1), "#101010", 1.5); x.fillStyle = "#CFE66E"; x.fillText(i + 1, p.x, p.y + 1);
     });
     (this.flags || []).forEach((f) => {
-      const p = px(f.lat, f.lng), h = 34; x.lineJoin = "round"; x.lineCap = "round"; dot(p, 4, "#14222E", 2);
-      x.strokeStyle = "#F6F0E2"; x.lineWidth = 3; x.beginPath(); x.moveTo(p.x, p.y - 4); x.lineTo(p.x, p.y - h); x.stroke();
-      x.fillStyle = "#FF7A59"; x.beginPath(); x.moveTo(p.x, p.y - h); x.lineTo(p.x + 27, p.y - h + 9.5); x.lineTo(p.x, p.y - h + 19); x.closePath(); x.fill();
-      if (f.count) { x.fillStyle = "#14222E"; x.font = "14px 'Do Hyeon', sans-serif"; x.fillText(f.count, p.x + 9, p.y - h + 10); }
+      const p = px(f.lat, f.lng), h = 30; x.lineJoin = "round"; x.lineCap = "round"; dot(p, 3.5, "#101010", 1.5);
+      x.strokeStyle = "#CFE66E"; x.lineWidth = 1.8; x.beginPath(); x.moveTo(p.x, p.y - 4); x.lineTo(p.x, p.y - h); x.stroke();
+      x.fillStyle = "#CFE66E"; x.beginPath(); x.moveTo(p.x, p.y - h); x.lineTo(p.x + 25, p.y - h + 8.5); x.lineTo(p.x, p.y - h + 17); x.closePath(); x.fill();
+      if (f.count) { x.fillStyle = "#101010"; x.font = "600 11px Rubik, sans-serif"; x.fillText(f.count, p.x + 8, p.y - h + 9); }
     });
     const me = this.hideMe ? null : this.pos ? this.pos : this.extra && this.extra.length ? { lat: this.extra[0][0], lng: this.extra[0][1] } : null;
-    if (me) { const p = px(me.lat, me.lng); dot(p, 20, "rgba(255,122,89,.28)"); dot(p, 9, "#FF7A59", 3.5); }
+    if (me) { const p = px(me.lat, me.lng); const g = x.createRadialGradient(p.x, p.y, 4, p.x, p.y, 26); g.addColorStop(0, "rgba(207,230,110,.42)"); g.addColorStop(1, "rgba(207,230,110,0)"); dot(p, 26, g); dot(p, 7, "#CFE66E", 2.5, "#101010"); }
     if (moving && !this.frame) this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw(); });
   }
 };

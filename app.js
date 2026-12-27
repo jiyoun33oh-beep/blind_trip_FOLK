@@ -166,10 +166,9 @@ function render() {
   // 다시 그린 뒤에도 방금 누른 버튼에 초점을 유지
   const f = document.activeElement && document.activeElement.dataset.do ? document.activeElement.dataset : null;
   const same = f ? { do: f.do, value: f.value, key: f.key } : null;
-  const app = document.getElementById("app"), dark = s.screen !== "record";
+  const app = document.getElementById("app");
   if (shown !== s.screen) { shown = s.screen; app.className = "enter"; } else app.className = "";
   app.innerHTML = screens[s.screen]();
-  document.body.style.background = dark ? "" : "var(--ivory)";
   const slot = document.querySelector(".slot");
   if (slot && s.screen === "home") Home.mount(slot);
   else if (slot) {
@@ -307,7 +306,11 @@ document.addEventListener("change", (e) => {
   const r = REGIONS.find((x) => x.id === e.target.value); s.c.from = r ? { ...r.station } : { ...START }; ui.info = s.c.from.name + "에서 출발해요."; render();
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && ui.sos) actions.sosClose(); });
-document.addEventListener("submit", (e) => { e.preventDefault(); if (!ui.thinking) listen(ui.said); });
+document.addEventListener("submit", (e) => { e.preventDefault(); if (ui.thinking) return;
+  // 답이 온 뒤에도 입력칸이 아래 고정 버튼에 가리지 않게
+  const show = () => { const f = document.getElementById("say"); if (f) f.scrollIntoView({ block: "nearest" }); };
+  Promise.resolve(listen(ui.said)).then(show); show();
+});
 document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.dataset.c && t.value) s.c[t.dataset.c] = t.value;
