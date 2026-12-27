@@ -48,9 +48,23 @@ const World = {
     }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
   },
   stop() { if (this.watch !== null) navigator.geolocation.clearWatch(this.watch); this.watch = null; clearInterval(this.timer); this.walking = false; },
-  // 실제 보행 경로를 받아옴(FOSSGIS OSRM 서버). 2.5초 안에 못 받으면 직선으로 대신함
-  async path(from, to) {
-    const line = [from, { lat: to.lat, lng: to.lng }], stop = new AbortController(), late = setTimeout(() => stop.abort(), 2500);
+  // 실제 보행 경로. 한 번 받은 길은 기억해 두고, 못 받으면 직선으로 대신함
+  roads: {},
+  path(from, to) {
+    const id = [from.lat, from.lng, to.lat, to.lng].map((n) => n.toFixed(4)).join(",");
+    if (!this.roads[id]) {
+      let saved = null; try { saved = JSON.parse(localStorage.getItem("blind-trip-road-" + id)); } catch (e) {}
+      this.roads[id] = saved ? Promise.resolve(saved) : this.askRoad(from, to).then((road) => {
+        if (road.length > 2) { try { localStorage.setItem("blind-trip-road-" + id, JSON.stringify(road)); } catch (e) {} }
+        else delete this.roads[id]; // 실패했으면 다음에 다시 시도
+        return road;
+      });
+    }
+    return this.roads[id];
+  },
+  // FOSSGIS OSRM 서버에 물어봄. 8초까지 기다림
+  async askRoad(from, to) {
+    const line = [from, { lat: to.lat, lng: to.lng }], stop = new AbortController(), late = setTimeout(() => stop.abort(), 8000);
     try {
       const at = (p) => p.lng.toFixed(5) + "," + p.lat.toFixed(5);
       const res = await fetch("https://routing.openstreetmap.de/routed-foot/route/v1/foot/" + at(from) + ";" + at(to) + "?overview=full&geometries=geojson", { signal: stop.signal });
@@ -59,7 +73,7 @@ const World = {
       // 엉뚱하게 먼 길이나 다른 곳이 오면 쓰지 않음
       if (road.length < 2 || !(long < distance(from, to) * 4 + 500) || distance(road[0], from) > 400 || distance(road[road.length - 1], to) > 400) return line;
       return [from, ...road, line[1]];
-    } catch (e) { return line; } finally { clearTimeout(late); }
+    } catch (e) { console.warn("길을 받지 못해 직선으로 이동합니다.", e); return line; } finally { clearTimeout(late); }
   },
   // 시연 모드: 실제 길을 따라 약 5초 동안 걸어가는 것처럼 위치를 옮김
   async walkTo(to, done) {
@@ -82,6 +96,9 @@ const World = {
   // 목적지 이름 대신 방향과 거리만 알려줌
   compass(to) {
     if (!this.pos) return "";
+    // 시연 모드에서는 버튼을 누르기 전에 다음 길을 미리 받아둠
+    const next = this.mode === "demo" && !this.walking ? to.lat + "," + to.lng + "," + this.pos.lat : "";
+    if (next && next !== this.ready) { this.ready = next; this.path(this.pos, to); }
     const m = distance(this.pos, to), a = Math.atan2((to.lng - this.pos.lng) * Math.cos(to.lat * RAD), to.lat - this.pos.lat) / RAD;
     const dir = ["북", "북동", "동", "남동", "남", "남서", "서", "북서"][Math.round((a + 360) / 45) % 8];
     return dir + "쪽으로 " + (m < 1000 ? Math.round(m / 10) * 10 + "m" : (m / 1000).toFixed(1) + "km");
