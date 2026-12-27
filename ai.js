@@ -3,7 +3,7 @@
 // 여행 화면의 상황 버튼 자리(.talk)를 채팅창으로 바꿔 끼웁니다. app.js는 고치지 않습니다.
 const AI = {
   ready: false, // true로 바꾸면 모두에게 켜집니다. 내 PC(localhost)에서는 false여도 채팅이 보입니다.
-  url: "https://blindtripfolk.vercel.app/api/understand", // Vercel 배포 주소
+  url: "",      // Vercel 배포 주소. 예: https://내프로젝트.vercel.app/api/understand
   log: [], offer: null, before: null, rainAt: null, turn: 0, // 대화, 제안 중인 조건, 되돌릴 일정
   HELLO: "지금 어때요? 날씨, 몸 상태, 하고 싶은 것을 편하게 말해 주세요.",
   TAGS: ["자연", "책과 전시", "오래된 골목", "손으로 체험", "사진"],
@@ -84,16 +84,20 @@ const AI = {
   async chat(text) {
     text = text.trim().slice(0, 100);
     if (!text || ui.thinking || World.walking) return;
-    const before = s.ids, turn = ++this.turn, history = this.log.slice(-6).map((m) => ({ who: m.who, text: m.text.slice(0, 100) }));
+    const at = s.at, before = s.ids, turn = ++this.turn, history = this.log.slice(-6).map((m) => ({ who: m.who, text: m.text.slice(0, 100) }));
     this.log.push({ who: "me", text }); ui.said = ""; ui.thinking = true;
     const box = document.getElementById("said"); if (box) box.value = "";
     this.paint();
     let a; try { a = await this.ask(text, history); } catch (e) { a = this.guess(text); }
-    if (turn !== this.turn) return; // 기다리는 사이 화면이 넘어갔으면 늦은 답은 버림
+    if (turn !== this.turn) return; // 새 여행이 시작됐으면 늦은 답은 버림
     ui.thinking = false;
-    const result = a.action === "change" ? this.change(a.needs) : a.action === "undo" ? this.undo() : "";
-    this.offer = null;
-    this.log.push({ who: "ai", text: [a.reply, result].filter(Boolean).join(" ") || "조금만 더 알려주세요.", done: s.ids !== before });
+    if (s.at !== at) this.log.push({ who: "ai", text: "그 사이 도착했네요. 다음 장소를 바꾸고 싶으면 다시 말해 주세요." });
+    else {
+      const result = a.action === "change" ? this.change(a.needs) : a.action === "undo" ? this.undo() : "";
+      this.offer = null;
+      this.log.push({ who: "ai", text: [a.reply, result].filter(Boolean).join(" ") || "조금만 더 알려주세요.", done: s.ids !== before });
+    }
+    if (s.screen !== "trip") return save();
     const typing = document.activeElement && document.activeElement.id === "said";
     if (s.ids !== before) render(); else this.paint();
     if (typing) { const i = document.getElementById("said"); if (i) i.focus({ preventScroll: true }); }
@@ -119,10 +123,10 @@ const AI = {
   // app.js가 준비된 뒤 채팅을 연결. 화면 구조가 바뀌어 자리를 못 찾으면 원래 화면을 그대로 둠
   attach() {
     if (!this.ready && location.hostname !== "localhost") return;
-    const spot = /<section class="talk">[\s\S]*?<\/section>/, trip = screens.trip, move = go, draw = render;
+    const spot = /<section class="talk">[\s\S]*?<\/section>/, trip = screens.trip, depart = actions.depart, draw = render;
     if (!spot.test(String(trip))) return;
     screens.trip = () => trip().replace(spot, (old) => this.box((old.match(/<small class="credit">[\s\S]*?<\/small>/) || [""])[0]));
-    window.go = (screen) => { this.reset(); move(screen); }; // 화면이 넘어가거나 다음 장소에 도착하면 새 대화로 시작
+    actions.depart = (mode) => { this.reset(); depart(mode); };
     window.listen = (text) => this.chat(text);
     window.render = () => { draw(); const log = document.getElementById("ailog"); if (log) log.scrollTop = log.scrollHeight; };
     const css = document.createElement("style");
