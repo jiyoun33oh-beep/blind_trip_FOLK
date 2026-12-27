@@ -1,4 +1,5 @@
-// [D 담당] 화면과 버튼
+// [팀원 1 전용] 화면과 버튼, 모두의 기능 연결
+// 팀원 2, 3, 5의 기능은 이미 연결돼 있습니다. 각 파일의 ready가 true가 되면 켜집니다.
 const KEY = "blind-trip-2";
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const fresh = () => ({
@@ -7,7 +8,7 @@ const fresh = () => ({
   ids: [], at: -1, notes: ["", "", ""], changed: [], started: false, mode: "gps"
 });
 let s = fresh();
-let ui = { open: false, sos: false, zone: "", wipe: false, message: "", mood: "", said: "", moving: false }; // 저장하지 않는 값
+let ui = { open: false, sos: false, zone: "", wipe: false, photos: [null, null, null], info: "", rain: false, thinking: false, message: "", mood: "", said: "", moving: false }; // 저장하지 않는 값
 let contact = ""; // 비상 연락처는 개인정보라 저장하지 않음
 try { const saved = JSON.parse(localStorage.getItem(KEY)); if (saved && saved.c) s = saved; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} };
@@ -60,6 +61,7 @@ const screens = {
       <div><dt>예산</dt><dd>${s.c.budget} 이내</dd></div><div class="wide"><dt>챙길 것</dt><dd>${r.some((p) => !p.indoor) ? "겉옷, 교통카드" : "교통카드"}</dd></div></dl>
     <footer>${s.started ? `<button class="main" data-do="go" data-value="trip">여행 계속하기</button>` : `<button class="main" data-do="depart" data-value="gps">안개 속으로 출발</button>
     <button class="chip" data-do="depart" data-value="demo">걷지 않고 시연해보기</button>`}
+    ${Together.ready && !s.started ? `<button class="link center" data-do="invite">${esc(ui.info || "친구와 같은 여행 하기")}</button>` : ""}
     <button class="link center" data-do="open">${ui.open ? "다시 가리기" : "불안하면 지금 전부 공개"}</button></footer></main>`; },
 
   trip: () => { const r = route(), p = r[s.at], next = r[s.at + 1], demo = s.mode === "demo"; return `<main class="screen trip">
@@ -68,9 +70,11 @@ const screens = {
     <div id="zone" aria-live="polite"></div>
     ${p ? `<section class="place${ui.moving ? " rise" : ""}"><small>${kind(p)}</small><h1>${esc(p.name)}</h1>
       <p class="big"><b>도전</b> ${esc(s.c.meet === "혼자 할래요" ? p.mission : p.talk)}</p>
-      <input id="note" aria-label="발견한 것 한 줄 기록" maxlength="60" placeholder="발견한 것 한 줄 남기기" value="${esc(s.notes[s.at])}"></section>` : ""}
+      <input id="note" aria-label="발견한 것 한 줄 기록" maxlength="60" placeholder="발견한 것 한 줄 남기기" value="${esc(s.notes[s.at])}">
+      ${Photo.ready ? `<button class="chip" data-do="photo">${ui.photos[s.at] ? "사진 다시 찍기" : "도전 사진 남기기"}</button>` : ""}
+      ${ui.photos[s.at] ? `<img class="shot" src="${esc(ui.photos[s.at])}" alt="내가 남긴 도전 사진">` : ""}</section>` : ""}
     ${next ? `<section class="next"><h2>안개 너머 ${p ? "다음" : "첫"} 장소</h2><p class="big">${esc(next.hint)}</p><p><b id="compass"></b> ${next.indoor ? "실내" : "야외"}, ${next.cost ? next.cost.toLocaleString() + "원 안팎" : "무료"}</p></section>
-    <section class="talk"><p aria-live="polite">${esc(ui.message || "상황이 바뀌면 가린 채로 바꿔드려요.")}</p>
+    <section class="talk"><p aria-live="polite">${esc(ui.thinking ? "무슨 뜻인지 생각하고 있어요." : ui.message || (ui.rain ? "지금 비가 와요. 다음 장소가 야외인데, 실내로 바꿀까요? 아래 '비 와'를 눌러주세요." : "상황이 바뀌면 가린 채로 바꿔드려요."))}</p>
       <div class="three">${["비 와", "힘들어", "배고파"].map((m) => `<button class="chip" aria-pressed="${ui.mood === m}" data-do="mood" data-value="${m}">${m}</button>`).join("")}</div>
       <form id="say"><input id="said" aria-label="지금 상황 직접 말하기" placeholder="직접 말하기: 발 아프고 추워" value="${esc(ui.said)}"><button class="chip">보내기</button></form></section>
     <button class="main stick" data-do="${demo ? "walk" : "arrive"}">${demo ? "시연: 다음 장소까지 걷기" : "도착했어요"}</button>`
@@ -84,8 +88,8 @@ const screens = {
     <header><h1>모르는 채로<br>세 곳을 열었어요</h1><p>${day()}의 여행</p></header>
     <section class="full"><div class="slot"><div class="rate" id="rate"></div></div></section>
     <p>새로 연 구역 ${Object.keys(World.zones).length}곳: ${ZONES.filter((z) => World.zones[z.id]).map((z) => z.name + (World.zones[z.id] === "done" ? "(미션 성공)" : "")).join(", ") || "아직 없음"}</p>
-    <section class="notes">${route().map((p, i) => `<article><div><i>${i + 1}</i><b>${esc(p.name)}</b>${s.changed.includes(p.id) ? "<em>상황이 바뀌어 만난 곳</em>" : ""}${liked(p, s.c) ? "" : "<em>의외의 곳</em>"}</div><p class="big">${esc(s.notes[i] || "말없이 지나온 곳")}</p></article>`).join("")}</section>
-    <button class="main" data-do="reset">또 모르는 곳으로</button><button class="link center" data-do="wipe">${ui.wipe ? "한 번 더 누르면 이동 기록과 개척률이 사라져요" : "내 이동 기록 지우기"}</button></main>`
+    <section class="notes">${route().map((p, i) => `<article><div><i>${i + 1}</i><b>${esc(p.name)}</b>${s.changed.includes(p.id) ? "<em>상황이 바뀌어 만난 곳</em>" : ""}${liked(p, s.c) ? "" : "<em>의외의 곳</em>"}</div><p class="big">${esc(s.notes[i] || "말없이 지나온 곳")}</p>${ui.photos[i] ? `<img class="shot" src="${esc(ui.photos[i])}" alt="${esc(p.name)}에서 남긴 사진">` : ""}</article>`).join("")}</section>
+    ${Share.ready ? `<button class="chip" data-do="share">${esc(ui.info || "이미지로 저장하기")}</button>` : ""}<button class="main" data-do="reset">또 모르는 곳으로</button><button class="link center" data-do="wipe">${ui.wipe ? "한 번 더 누르면 이동 기록과 개척률이 사라져요" : "내 이동 기록 지우기"}</button></main>`
 };
 
 function render() {
@@ -109,26 +113,53 @@ function hud() {
   if (box && box.dataset.id !== (z ? z.id : "")) { box.dataset.id = z ? z.id : ""; box.innerHTML = z ? `<p><b>새 구역을 열었어요</b>${z.mission}</p><button class="chip" data-do="zoneDone">해냈어요</button>` : ""; }
 }
 const smsLink = () => "sms:" + contact.replace(/[^0-9+]/g, "") + "?&body=" + encodeURIComponent("도움이 필요해요. 지금 제 위치예요: https://www.google.com/maps?q=" + World.pos.lat.toFixed(5) + "," + World.pos.lng.toFixed(5));
-function arrive() { if (s.at >= 2) return; s.at += 1; ui.moving = true; go("trip"); }
+function arrive() { if (s.at >= 2) return; s.at += 1; ui.moving = true; go("trip"); checkRain(); }
+// 비가 오고 다음 장소가 야외이면 실내로 바꾸자고 제안 (팀원 5의 weather.js)
+async function checkRain() {
+  ui.rain = false; const next = route()[s.at + 1], at = s.at;
+  if (!Weather.ready || !next || next.indoor) return;
+  try { const wet = await Weather.raining(World.pos || route()[s.at] || START, s.mode === "demo"); if (wet && s.at === at && s.screen === "trip" && !World.walking) { ui.rain = true; if (document.activeElement.tagName !== "INPUT") render(); } } catch (e) {}
+}
+// 직접 쓴 말 이해하기: AI가 안 되면 단어 찾기로 (팀원 3의 ai.js)
+async function listen(text) {
+  let mood = null;
+  if (AI.ready && text.trim()) {
+    const at = s.at; ui.thinking = true; render();
+    try { mood = await Promise.race([AI.understand(text), new Promise((_, no) => setTimeout(() => no(new Error("시간 초과")), 4000))]); } catch (e) {}
+    ui.thinking = false;
+    if (s.at !== at || s.screen !== "trip") return;
+  }
+  react(["비 와", "힘들어", "배고파"].includes(mood) ? mood : readSituation(text));
+}
+// 친구가 보낸 링크 확인 (팀원 5의 together.js). 이상한 값이 들어 있으면 무시
+function openShared() {
+  try {
+    const t = Together.ready && !s.started ? Together.read() : null; if (!t) return;
+    const ids = t.ids.map(Number), c = t.c;
+    if (new Set(ids).size !== 3 || ids.some((id) => !PLACES.find((p) => p.id === id)) || !/^\d{4}-\d{2}-\d{2}$/.test(c.date) || !/^\d{2}:\d{2}$/.test(c.start) || !HOURS[c.time] || !BUDGETS[c.budget]) return;
+    Object.assign(s, { ids, at: -1, screen: "ticket" });
+    Object.assign(s.c, { date: c.date, start: c.start, time: c.time, budget: c.budget, pace: c.pace === "부지런하게" ? "부지런하게" : "느긋하게" });
+  } catch (e) {}
+}
 World.onZone = (z) => { ui.zone = z.id; };
 World.onMove = () => {
   hud();
   const next = route()[s.at + 1];
   if (s.mode === "gps" && s.started && s.screen === "trip" && !ui.sos && next && World.pos && distance(World.pos, next) < ARRIVE) arrive();
 };
-function go(screen) { s.screen = screen; ui.message = ""; ui.mood = ""; ui.said = ""; render(); scrollTo(0, 0); }
+function go(screen) { s.screen = screen; ui.message = ""; ui.info = ""; ui.mood = ""; ui.said = ""; render(); scrollTo(0, 0); }
 function draw() {
   const r = drawPlaces(s.c);
   if (!r) return go("relax");
   Object.assign(s, { ids: r.map((p) => p.id), at: -1, notes: ["", "", ""], changed: [], started: false });
-  ui.open = false; go("ticket");
+  ui.open = false; ui.photos = [null, null, null]; go("ticket");
 }
 function react(mood) {
   if (!mood) { ui.message = "조금만 더 알려주세요. 날씨, 체력, 배고픔 중 무엇 때문인가요?"; ui.mood = ""; return render(); }
   const old = s.ids, res = changePlan({ conditions: s.c, route: route(), at: s.at }, mood);
   s.ids = res.route.map((p) => p.id);
   s.changed = s.ids.filter((id, i) => i > s.at ? (!old.includes(id) || s.changed.includes(id)) : s.changed.includes(id));
-  ui.message = res.message; ui.mood = mood; ui.said = ""; render();
+  ui.rain = false; ui.message = res.message; ui.mood = mood; ui.said = ""; render();
 }
 const actions = {
   go: (v) => go(v), draw, arrive,
@@ -139,10 +170,13 @@ const actions = {
   depart: (mode) => {
     s.started = true; s.mode = mode; ui.open = false; World.load(mode);
     if (mode === "demo") { World.stop(); World.clear(); World.visit({ lat: START.lat, lng: START.lng }); } else World.startGps(); // 시연은 매번 새 안개로 시작
-    go("trip");
+    ui.photos = [null, null, null]; go("trip"); checkRain();
   },
   open: () => { ui.open = !ui.open; render(); },
   mood: react,
+  photo: async () => { const at = s.at; try { const img = await Photo.pick(); if (img && String(img).startsWith("data:image/")) { ui.photos[at] = img; render(); } } catch (e) {} },
+  invite: async () => { const { date, start, time, budget, pace } = s.c; try { ui.info = await Together.send({ ids: s.ids, c: { date, start, time, budget, pace } }); } catch (e) { ui.info = "링크를 만들지 못했어요."; } render(); },
+  share: async () => { try { ui.info = await Share.save({ day: day(), rate: World.rate().toFixed(1), places: route().map((p, i) => ({ name: p.name, note: s.notes[i], photo: ui.photos[i], surprise: !liked(p, s.c) })) }); } catch (e) { ui.info = "이미지를 저장하지 못했어요."; } render(); },
   relax: (v) => { Object.assign(s.c, JSON.parse(v)); draw(); },
   sos: () => { ui.sos = true; render(); }, sosClose: () => { ui.sos = false; render(); },
  sosOpen: () => { ui.sos = false; ui.open = true; go("ticket"); },
@@ -153,7 +187,7 @@ const actions = {
   }
 };
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-do]"); if (b) actions[b.dataset.do](b.dataset.value, b.dataset.key); });
-document.addEventListener("submit", (e) => { e.preventDefault(); react(readSituation(ui.said)); });
+document.addEventListener("submit", (e) => { e.preventDefault(); if (!ui.thinking) listen(ui.said); });
 document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.dataset.c && t.value) s.c[t.dataset.c] = t.value;
@@ -162,6 +196,7 @@ document.addEventListener("input", (e) => {
   if (t.id === "contact") contact = t.value;
   save();
 });
+openShared();
 // 새로고침해도 하던 여행을 이어감
 if (s.started) {
   World.load(s.mode);
