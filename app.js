@@ -8,7 +8,7 @@ const fresh = () => ({
   ids: [], city: 0, at: -1, notes: ["", "", ""], changed: [], started: false, mode: "gps" // city: 0 비밀, 1 도시 공개, 2 도시 도착
 });
 let s = fresh();
-let ui = { open: false, sos: false, zone: "", wipe: false, photos: [null, null, null], info: "", finding: false, rain: false, thinking: false, message: "", mood: "", said: "", asked: "", moving: false, check: null }; // 저장하지 않는 값
+let ui = { open: false, sos: false, zone: "", wipe: false, photos: [null, null, null], info: "", finding: false, rain: false, thinking: false, message: "", mood: "", said: "", asked: "", moving: false, check: null, quit: false, menu: false, fold: false, stage: "" }; // 저장하지 않는 값
 let contact = ""; // 비상 연락처는 개인정보라 저장하지 않음
 try { const saved = JSON.parse(localStorage.getItem(KEY)); if (saved && saved.c && saved.c.from) s = saved; if (!s.started) s.c.from = stationOf(s.c.from.name); } catch (e) {}
 s.c.inn = innKind(s.c); // 예전에 저장된 조건에는 숙소 종류가 없음
@@ -24,6 +24,7 @@ const day = () => { const [, m, d] = s.c.date.split("-"); return Number(m) + "�
 const kind = (p) => (liked(p, s.c) ? "취향에 맞춘 곳" : "의외의 곳");
 // 아이콘. 모두 24칸 격자에 같은 굵기의 선으로 그림
 const ICONS = {
+  plus: "M12 5v14M5 12h14", minus: "M5 12h14", target: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 2v5M12 17v5M2 12h5M17 12h5", track: "M12 3l7 17-7-3.5L5 20z", more: "M5 12h.01M12 12h.01M19 12h.01", pause: "M9 5v14M15 5v14", stop: "M6 6h12v12H6z", down: "M6 9l6 6 6-6",
   back: "M15 5l-7 7 7 7", next: "M5 12h14M13 6l6 6-6 6", check: "M5 12.5l4.5 4.5L19 7.5", close: "M6 6l12 12M18 6L6 18",
   calendar: "M4 6h16v14H4zM4 10.5h16M8 3v4M16 3v4", clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.5 2",
   pin: "M12 21s-7-6-7-11.5a7 7 0 0 1 14 0C19 15 12 21 12 21zM12 7.2a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6z",
@@ -55,6 +56,11 @@ const steps = (n) => `<div class="steps" role="img" aria-label="2단계 중 ${n}
 const logo = `<div class="logo"><b>BLIND</b> TRIP</div>`;
 const fact = (name, title, value, cls = "") => `<div class="${cls}"><dt>${icon(name)}${title}</dt><dd>${value}</dd></div>`;
 
+const RESUME = `<button class="main" data-do="pause">${icon("play")}여행 이어하기</button>`;
+// 여행 중단 확인. 티켓과 여행 화면이 함께 씀
+const QUIT = `<div class="veil"><section role="dialog" aria-modal="true" aria-label="여행 중단 확인"><h1 class="small">여행을 여기서 그만둘까요?</h1>
+      <p>지금까지 방문한 곳과 걸은 길, 해낸 미션은 내 지도에 남아요. 남은 장소는 비밀로 남고, 이 티켓은 다시 이어갈 수 없어요.</p>
+      <button class="main" data-do="quitClose">계속 여행하기</button><button class="chip warn" data-do="quit">여행 중단하기</button></section></div>`;
 const screens = {
   home: () => Home.screen(), // 첫 화면 (팀원 2의 home.js)
   plan: () => `<main class="screen plan">
@@ -115,8 +121,8 @@ const screens = {
       <div class="links">${Together.ready && !s.started ? `<button class="link" data-do="invite">${icon("share")}${esc(ui.info || "친구와 같은 여행 하기")}</button>` : ""}
       <button class="link" data-do="open">${icon(ui.open ? "lock" : "eye")}${ui.open ? "다시 가리기" : "불안하면 지금 전부 공개"}</button>
       ${s.started && s.mode === "gps" && s.at < 2 ? `<button class="link" data-do="toDemo">${icon("play")}걷지 않고 시연으로 보기</button>` : ""}
-      ${s.started ? `<button class="link" data-do="quit">${icon("close")}${ui.quit ? "한 번 더 누르면 여행을 그만둬요" : "이 여행 그만두기"}</button>` : ""}</div>
-    </div></main>`; },
+      ${s.started ? `<button class="link" data-do="quit">${icon("close")}이 여행 그만두기</button>` : ""}</div>
+    </div>${ui.quit ? QUIT : ""}</main>`; },
 
   trip: () => { const r = route(), p = r[s.at], next = r[s.at + 1], demo = s.mode === "demo", city = region(), go = travel(s.c.from, city), rise = ui.moving ? " rise" : ""; return `<main class="screen trip">
     <section class="stage hero"><div class="slot${s.city < 2 ? " wide-map" : ""}"></div>
@@ -125,7 +131,6 @@ const screens = {
         ${s.city === 2 ? `<div><small>${city.name} 개척률</small><b class="rate" id="rate"></b></div>` : ""}</div></section>
     <div class="panel">
     ${demo || s.at >= 2 ? "" : `<div class="gps" id="gps" role="status" hidden><span></span><button class="link" data-do="gpsRetry">다시 찾기</button></div>`}
-    <div id="zone" aria-live="polite"></div>
     ${s.slept && s.at === 1 ? `<section class="place${rise}"><small>둘째 날</small><h1>좋은 아침이에요</h1><p class="big">${esc(s.c.innName || innOf(city).name + " 숙소")}에서 마지막 장소로 떠나요.</p></section>` : p ? `<section class="place${rise}"><small>${kind(p)}</small><h1>${esc(p.name)}</h1>
       <div class="mission"><h2>${icon("flag")}도전</h2><p class="big">${esc(s.c.meet === "혼자 할래요" ? p.mission : p.talk)}</p>
         <label class="note">발견한 것<span id="count">${s.notes[s.at].length}/60</span><input id="note" aria-label="발견한 것 한 줄 기록" maxlength="60" placeholder="한 줄로 남겨보세요" value="${esc(s.notes[s.at])}"></label>
@@ -134,11 +139,11 @@ const screens = {
     ${s.city < 2 ? `<section class="place${rise}"><small>${s.city ? "오늘의 도시" : "오늘의 도시는 비밀"}</small><h1>${s.city ? city.name : "어디일까요?"}</h1><p class="big">${esc(city.hint)}</p></section>
     <section class="next"><h2>${s.city ? city.station.name + "까지" : "거기까지"}</h2><p class="far">약 ${span(go.min)}<span>편도 약 ${won(go.fare)}</span></p><p>어림한 값이에요. ${s.city ? "실제 차편과 요금은 예매할 때 확인하세요." : "표를 사기 직전에 열어보세요."}</p></section>
     ${s.city ? Prep.checks(s.c, r, s.prep || []) : ""}
-    <div class="dock"><button class="main stick" data-do="${!s.city ? "openCity" : demo ? "ride" : "inCity"}">${!s.city ? icon("eye") + "도시 열어보기" : demo ? icon("train") + "시연: " + city.station.name + "으로 이동" : icon("pin") + city.station.name + "에 도착했어요"}</button></div>`
+    <div class="dock">${s.paused ? RESUME : `<button class="main stick" data-do="${!s.city ? "openCity" : demo ? "ride" : "inCity"}">${!s.city ? icon("eye") + "도시 열어보기" : demo ? icon("train") + "시연: " + city.station.name + "으로 이동" : icon("pin") + city.station.name + "에 도착했어요"}</button>`}</div>`
     : needInn() ? `<section class="next${rise}"><h2>첫째 날의 마지막</h2><p class="clue">${esc(s.c.innName || innOf(city).name + " 근처 숙소")}에서 하룻밤</p>
       <div class="way"><i id="needle">${icon("needle")}</i><b id="compass"></b></div>${Guide.box(innOf(city))}
       <div class="tags"><span>${icon("home")}${innKind(s.c)}</span><span>${icon("wallet")}${s.c.real && s.c.real.lodging !== undefined ? "" : "약 "}${won(costs(s.c, city).lodging)}</span></div><p>${s.c.innAt ? "지도에서 찾은 숙소 위치로 안내해요." : s.c.innName ? "화살표는 " + innOf(city).name + " 쪽을 가리켜요. 자세한 길은 숙소 주소로 확인하세요." : "숙소가 모인 동네를 알려드려요."} 내일은 여기에서 출발해요.</p></section>
-    <div class="dock"><button class="main stick" data-do="${demo ? "walk" : "sleep"}">${icon(demo ? "walk" : "home")}${demo ? "시연: 숙소까지 이동" : "숙소에 도착했어요"}</button></div>`
+    <div class="dock">${s.paused ? RESUME : `<button class="main stick" data-do="${demo ? "walk" : "sleep"}">${icon(demo ? "walk" : "home")}${demo ? "시연: 숙소까지 이동" : "숙소에 도착했어요"}</button>`}</div>`
     : next ? `<section class="next${rise}"><h2>안개 너머 ${p ? "다음" : "첫"} 장소</h2><p class="clue">${esc(next.hint)}</p>
       <div class="way"><i id="needle">${icon("needle")}</i><b id="compass"></b></div>${Guide.box(next)}
       <div class="tags"><span>${icon(next.indoor ? "home" : "sun")}${next.indoor ? "실내" : "야외"}</span><span>${icon("wallet")}${next.cost ? next.cost.toLocaleString() + "원 안팎" : "무료"}</span></div></section>
@@ -148,13 +153,14 @@ const screens = {
       <div class="replies">${["비 와", "힘들어", "배고파"].map((m) => `<button class="chip" aria-pressed="${ui.mood === m}" data-do="mood" data-value="${m}">${icon(LOOK[m])}${m}</button>`).join("")}</div>
       <form id="say"><input id="said" aria-label="지금 상황 직접 말하기" placeholder="예: 발 아프고 추워" value="${esc(ui.said)}"><button class="send" aria-label="보내기">${icon("send")}</button></form>
       ${Weather.ready ? `<small class="credit">${demo ? "시연 모드의 비는 가상이에요. 실제 여행의 날씨 출처: " : "날씨 출처: "}<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></small>` : ""}</section>
-    <div class="dock"><button class="main stick" data-do="${demo ? "walk" : "arrive"}"${demo && ui.thinking ? " disabled" : ""}>${icon(demo ? "walk" : "pin")}${demo ? "시연: 다음 장소까지 걷기" : "도착했어요"}</button></div>`
+    <div class="dock">${s.paused ? RESUME : `<button class="main stick" data-do="${demo ? "walk" : "arrive"}"${demo && ui.thinking ? " disabled" : ""}>${icon(demo ? "walk" : "pin")}${demo ? "시연: 다음 장소까지 걷기" : "도착했어요"}</button>`}</div>`
     : `<section class="done${rise}">${icon("spark")}<h2>안개 너머를 모두 만났어요</h2><p>오늘 연 세 곳을 한 장의 일기로 모아뒀어요.</p></section><div class="dock"><button class="main" data-do="go" data-value="record">오늘의 발견 보기${icon("next")}</button></div>`}
     </div>
     ${ui.sos ? `<div class="veil"><section role="dialog" aria-modal="true" aria-label="긴급 도움"><h1 class="small">도움이 필요한가요?</h1>
       <p>위급하면 먼저 112나 119에 전화하세요. ${demo ? "시연 모드의 위치는 가짜라 문자를 만들지 않아요." : smsLink() ? "문자 앱이 열리면 직접 보내기를 눌러주세요." + (Date.now() - World.time > 120000 ? " 위치는 " + Math.round((Date.now() - World.time) / 60000) + "분 전에 확인한 곳이에요." : "") : "아직 내 위치를 찾지 못했어요."}</p>
       ${smsLink() ? `<a class="main red" href="${esc(smsLink())}">${icon("send")}내 위치 문자 쓰기</a>` : ""}<button class="chip" data-do="sosOpen">${icon("eye")}목적지 전부 확인하기</button>
       <button class="link center" data-do="sosClose">괜찮아요, 계속할게요</button></section></div>`
+    : ui.quit ? QUIT
     : ui.check ? `<div class="veil"><section role="dialog" aria-modal="true" aria-label="도착 확인"><h1 class="small">${esc(ui.check.title)}</h1><p>${esc(ui.check.text)}</p>
       <button class="main" data-do="checkClose">${ui.check.hand ? "아직이에요" : "계속 찾아가기"}</button>${ui.check.hand ? `<button class="chip" data-do="manual">${icon("check")}네, 도착했어요</button>` : ""}${s.mode === "gps" ? `<button class="chip" data-do="toDemo">${icon("play")}걷지 않고 시연으로 보기</button>` : ""}</section></div>` : ""}</main>`; },
 
@@ -181,7 +187,7 @@ function render() {
   const app = document.getElementById("app");
   if (shown !== s.screen) { shown = s.screen; app.className = "enter"; } else app.className = "";
   app.innerHTML = screens[s.screen]();
-  const slot = document.querySelector(".slot");
+  const slot = document.querySelector(".slot"), hero = document.querySelector(".hero"); if (hero) { hero.append(deck); paintDeck(); }
   try { // 지도에서 오류가 나도 여행 화면과 버튼은 계속 쓸 수 있게 함
   if (slot && s.screen === "home") Home.mount(slot);
   else if (slot) {
@@ -202,18 +208,81 @@ function render() {
 // 시연으로 걷는 동안 버튼을 잠금. 걷는 중에 화면을 다시 그려도 유지됨
 function lockWalk() {
   const b = document.querySelector(".stick"); if (b) { b.disabled = true; b.textContent = s.city < 2 ? region().name + "행, 이동 중" : "안개를 걷는 중"; }
-  document.querySelectorAll(".talk button, .talk input, .hero button:not(.sos, .maperr button), .place button, .prep button").forEach((x) => { x.disabled = true; });
+  document.querySelectorAll(".talk button, .talk input, .hero button:not(.sos, .maperr button, .deck button), .place button, .prep button").forEach((x) => { x.disabled = true; });
 }
 // 화면 전체를 다시 그리지 않고 거리와 개척률만 바꿈
 function hud() {
   const next = goal(), q = (id) => document.getElementById(id);
-  if (q("gps")) { const b = q("gps"), t = World.status; b.hidden = !t; if (b.firstChild.textContent !== t) b.firstChild.textContent = t; b.lastChild.hidden = !["denied", "lost"].includes(World.gps); }
+  if (q("gps")) { const b = q("gps"), t = World.status; b.hidden = !t || !!s.paused; if (b.firstChild.textContent !== t) b.firstChild.textContent = t; b.lastChild.hidden = !["denied", "lost"].includes(World.gps); }
   if (q("rate")) q("rate").textContent = World.rate().toFixed(1) + "%";
   if (q("compass") && next) { const t = (World.pos ? World.compass(next) + (World.status ? ", 마지막으로 확인한 위치 기준." : ".") + (s.mode === "gps" && !needInn() && tooClose() ? " 도착하면 아래 버튼을 눌러주세요." : "") : "위치를 찾으면 방향과 거리를 알려드려요."); if (q("compass").textContent !== t) q("compass").textContent = t;
     q("needle").hidden = !World.pos; if (World.pos) q("needle").firstChild.style.transform = "rotate(" + World.bearing(next).toFixed(0) + "deg)"; }
   Guide.update();
-  const z = ZONES.find((x) => x.id === ui.zone && World.zones[x.id] === "open"), box = q("zone");
-  if (box && box.dataset.id !== (z ? z.id : "")) { box.dataset.id = z ? z.id : ""; box.innerHTML = z ? `<p><b>새 구역을 열었어요</b> ${z.mission}</p><button class="chip" data-do="zoneDone">해냈어요</button>` : ""; }
+  paintGps(); paintQuest();
+}
+// 지도 위 조작 버튼, 위치 상태, 미션 카드. 한 번만 만들고 화면을 다시 그릴 때 옮겨 붙여서 효과가 반복되지 않음
+const deck = document.createElement("div"); deck.className = "deck";
+const tool = (act, name, label, value = "") => `<button data-do="${act}" data-value="${value}" aria-label="${label}" title="${label}">${icon(name)}</button>`;
+deck.innerHTML = `<div class="admin">${tool("menu", "more", "여행 관리")}<span class="state" role="status"></span>
+  <div class="menu" hidden><button data-do="pause"></button><button class="warn" data-do="quitAsk">${icon("stop")}여행 중단하기</button></div></div>
+  <div class="ctrl">${tool("center", "target", "현재 위치로 돌아가기")}${tool("mapZoom", "plus", "지도 확대", 1)}${tool("follow", "track", "")}${tool("mapZoom", "minus", "지도 축소", -1)}</div>
+  <section class="quest" aria-label="구역 미션" hidden></section><p class="sr" aria-live="polite"></p>`;
+const part = (q) => deck.querySelector(q);
+const STATES = { finding: "위치 찾는 중", ok: "위치 연결됨", weak: "위치 정확도 낮음", denied: "위치 권한 필요", lost: "위치 신호 없음", none: "위치 사용 불가" };
+function paintGps() {
+  const e = part(".state"), over = s.at >= 2, kind = over ? "" : s.paused ? "pause" : s.mode === "demo" ? "demo" : World.gps, t = kind === "pause" ? "일시정지 중" : kind === "demo" ? "시연 모드" : STATES[kind] || "";
+  if (e.textContent !== t) e.textContent = t; e.dataset.kind = kind; e.hidden = !t;
+}
+function paintDeck() {
+  const on = World.tracking(), f = part("[data-do=follow]"), label = on ? "현재 위치 따라가기 끄기" : "현재 위치 따라가기 켜기", z = World.map ? World.map.getZoom() : 10;
+  f.setAttribute("aria-pressed", on); f.setAttribute("aria-label", label); f.title = label;
+  part("[data-do=mapZoom][data-value='1']").disabled = z >= 18; part("[data-do=mapZoom][data-value='-1']").disabled = z <= 5;
+  part("[data-do=menu]").hidden = s.at >= 2; part("[data-do=menu]").setAttribute("aria-expanded", ui.menu); part(".menu").hidden = !ui.menu || s.at >= 2;
+  const p = part("[data-do=pause]"), say = icon(s.paused ? "play" : "pause") + (s.paused ? "여행 이어하기" : "여행 일시정지"); if (p.dataset.on !== String(!!s.paused)) { p.dataset.on = String(!!s.paused); p.innerHTML = say; }
+}
+World.onView = paintDeck;
+
+// 구역 미션. 끝내지 않은 미션은 World.zones에 "open"으로 남아 있어서 여러 개를 넘겨볼 수 있음
+// ui.stage: "" 없음, "wait" 물결이 퍼지는 중, "show" 지도 가운데, "dock" 아래로 내려감
+const quests = () => { const mine = s.found || [], here = s.city === 2 ? region().id : ""; return Object.keys(World.zones).filter((id) => World.zones[id] === "open").map((id) => ZONES.find((z) => z.id === id)).filter((z) => z && (z.region === here || mine.includes(z.id))); };
+let news = [], clocks = [], doneId = ""; // 아직 보여주지 않은 새 구역, 연출 순서를 재는 시계, 방금 끝낸 미션
+const later = (f, ms) => clocks.push(setTimeout(f, ms));
+function endQuest() { clocks.forEach(clearTimeout); clocks = []; news = []; doneId = ""; ui.stage = ""; ui.zone = ""; ui.fold = false; deck.querySelectorAll(".win").forEach((e) => e.remove()); }
+const glide = (e, frames, ms) => { if (e.animate) return e.animate(World.calm() ? [{ opacity: 0 }, { opacity: 1 }] : frames, { duration: World.calm() ? 160 : ms, easing: "cubic-bezier(.2,.8,.3,1)" }); };
+// 안개가 걷힘 → 물결과 입자 → 가운데 카드 → 아래로 이동
+function discover() {
+  if (!news.length || doneId || ["wait", "show"].includes(ui.stage) || s.screen !== "trip" || ui.sos || ui.quit || ui.check || document.hidden) return;
+  const id = news[0]; news = []; ui.stage = "wait";
+  later(() => World.burst(), 250);
+  later(() => { ui.zone = id; ui.stage = "show"; news = []; paintQuest(); const z = quests().find((x) => x.id === ui.zone); if (z) part(".sr").textContent = "새 구역 발견! " + z.mission;
+    glide(part(".quest"), [{ transform: "scale(.7)", opacity: 0 }, { transform: "scale(1.05)", opacity: 1, offset: .6 }, { transform: "scale(1)", opacity: 1 }], 560); }, 800);
+  later(settle, 3800);
+}
+function settle() {
+  if (ui.stage !== "show") return;
+  const q = part(".quest"), a = q.getBoundingClientRect(); ui.stage = "dock"; paintQuest(); const b = q.getBoundingClientRect();
+  glide(q, [{ transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px,${a.y + a.height / 2 - b.y - b.height / 2}px)`, opacity: .5 }, { transform: "none", opacity: 1 }], 520);
+}
+function paintQuest() {
+  if (s.screen !== "trip") return;
+  discover();
+  const box = part(".quest"), list = quests(); if (ui.stage === "wait" && !list.some((x) => x.id === ui.zone)) { box.hidden = true; return; }
+  let z = doneId ? ZONES.find((x) => x.id === doneId) : list.find((x) => x.id === ui.zone); if (!z) { z = list[list.length - 1]; if (z) ui.zone = z.id; }
+  const n = list.length, at = list.indexOf(z) + 1, look = ui.stage === "show" ? "show" : ui.fold ? "fold" : "dock", key = z ? [z.id, n, at, look, doneId].join() : "";
+  box.hidden = !z; if (box.dataset.key === key) return;
+  const held = box.contains(document.activeElement) ? document.activeElement.dataset.do : ""; box.dataset.key = key; box.dataset.look = z ? look : ""; if (!z) { box.innerHTML = ""; return; }
+  const ok = `<button class="ok" data-do="zoneDone" data-value="${z.id}"${doneId ? " disabled" : ""}>${doneId ? icon("check") + "완료" : "해냈어요"}</button>`;
+  box.innerHTML = look === "fold" ? `<button class="tab" data-do="questFold" aria-expanded="false">${icon("spark")}미션 ${n}</button>`
+    : look === "show" ? `${icon("spark")}<b>새 구역 발견!</b><p>${esc(z.mission)}</p>${ok}`
+    : `${n > 1 ? `<button class="turn" data-do="questNext" aria-label="다음 미션 보기, ${n}개 중 ${at}번째">${at}/${n}${icon("next")}</button>` : icon("spark")}<p>${esc(z.mission)}</p>${ok}<button class="down" data-do="questFold" aria-expanded="true" aria-label="미션 접기" title="미션 접기">${icon("down")}</button>`;
+  if (held) { const b = box.querySelector(`[data-do=${held}]:not(:disabled)`) || box.querySelector("button:not(:disabled)"); if (b) b.focus({ preventScroll: true }); }
+}
+// 완료 표시: 체크와 "미션 완료!"가 나타났다가 약 1.5초 뒤 사라짐
+function cheer() {
+  const e = document.createElement("div"), calm = World.calm(); e.className = "win"; e.innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29"/><path d="M20 33l8.5 8.5L45 24"/></svg><b>미션 완료!</b>`;
+  deck.append(e); part(".sr").textContent = "미션 완료!"; World.burst(true);
+  if (!calm && e.animate) { e.animate([{ transform: "scale(.7)", opacity: 0 }, { transform: "scale(1.05)", opacity: 1, offset: .6 }, { transform: "scale(1)", opacity: 1 }], { duration: 420, easing: "ease-out" }); e.querySelector("path").animate([{ strokeDashoffset: 40 }, { strokeDashoffset: 0 }], { duration: 380, delay: 160, fill: "backwards", easing: "ease-out" }); }
+  later(() => { const end = () => e.remove(); if (!e.animate) return end(); const f = e.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: calm ? "none" : "translateY(-8px)" }], { duration: 260, fill: "forwards" }); f.onfinish = end; later(end, 400); }, 1500);
 }
 // 시연의 가상 위치로는 절대 만들지 않음
 const smsLink = () => s.mode !== "gps" || World.mode !== "gps" || !World.pos ? "" : "sms:" + contact.replace(/[^0-9+]/g, "") + "?&body=" + encodeURIComponent("도움이 필요해요. 지금 제 위치예요: https://www.google.com/maps?q=" + World.pos.lat.toFixed(5) + "," + World.pos.lng.toFixed(5));
@@ -224,12 +293,12 @@ function inCity() {
   if (s.mode === "demo") { World.pos = null; World.visit({ lat: st.lat, lng: st.lng }); }
   ui.moving = true; go("trip"); checkRain();
 }
-function arrive() { if (s.at >= 2 || s.city < 2) return; s.at += 1; if (s.at >= 2) { const { pos, time } = World; World.stop(); World.pos = pos; World.time = time; } Log.add(s.mode, s.ids[s.at], s.c.date, ""); ui.moving = true; go("trip"); checkRain(); }
+function arrive() { if (s.at >= 2 || s.city < 2) return; s.at += 1; s.walkAt = null; if (s.at >= 2) { const { pos, time } = World; World.stop(); World.pos = pos; World.time = time; } Log.add(s.mode, s.ids[s.at], s.c.date, ""); ui.moving = true; go("trip"); checkRain(); }
 // 1박 2일이면 두 곳을 본 뒤 숙소에 들렀다가 마지막 장소로 감
 const needInn = () => isNight(s.c) && s.city === 2 && s.at === 1 && !s.slept;
 const goal = () => (needInn() ? innOf(region()) : route()[s.at + 1]);
 const lastSpot = () => (s.slept && s.at === 1 ? innOf(region()) : route()[s.at] || region().station);
-function sleep() { if (!needInn()) return; s.slept = true; ui.moving = true; go("trip"); checkRain(); }
+function sleep() { if (!needInn()) return; s.slept = true; s.walkAt = null; ui.moving = true; go("trip"); checkRain(); }
 // 실제 여행의 도착 버튼. 위치를 알면 거리를 확인하고, 모르면 한 번 더 물어본 뒤 직접 기록함
 const STATION = 1500, NEAR = 300; // 역은 1.5km 안이면 도착. 장소 입구가 지도와 달라도 300m 안이면 직접 기록할 수 있음
 let checking = false;
@@ -237,11 +306,11 @@ const spot = () => [s.started, s.mode, s.screen, s.city, s.at, !!s.slept, s.ids.
 const land = () => (s.city < 2 ? inCity : needInn() ? sleep : arrive)();
 function lockCheck() { const b = document.querySelector(".stick"); if (b) { b.disabled = true; b.textContent = "위치를 확인하는 중"; } }
 async function reach() {
-  if (checking || s.mode !== "gps" || World.walking) return;
+  if (checking || s.paused || s.mode !== "gps" || World.walking) return;
   const was = spot(), inn = needInn(), to = s.city < 2 ? region().station : goal(), limit = s.city < 2 || inn ? STATION : ARRIVE;
   checking = true; lockCheck();
   try { await World.refresh(); } catch (e) {} finally { checking = false; }
-  if (spot() !== was || ui.sos) { if (s.screen === "trip") render(); return; }
+  if (spot() !== was || ui.sos || ui.quit || s.paused) { if (s.screen === "trip") render(); return; }
   const m = World.gps === "ok" && World.pos ? distance(World.pos, to) : null, far = m === null ? "" : m < 1000 ? Math.round(m / 10) * 10 + "m" : (m / 1000).toFixed(1) + "km";
   if (m !== null && m <= limit + Math.min(World.acc, 50)) return land();
   ui.check = m === null ? { hand: true, title: "정말 도착했나요?", text: "지금은 위치를 확인할 수 없어요. " + (s.city < 2 ? to.name : inn ? "숙소" : "힌트에 맞는 장소") + "에 도착했을 때만 눌러주세요." }
@@ -281,24 +350,28 @@ function openShared() {
     history.replaceState(null, "", location.pathname + location.search); // 새로고침할 때 같은 링크가 다시 열리지 않게
   } catch (e) {}
 }
-World.onZone = (z) => { ui.zone = z.id; };
+World.onZone = (z) => { if (!s.started) return; s.found = [...(s.found || []), z.id]; news.push(z.id); World.save(); };
 // 두 장소의 도착 범위(100m)가 겹치면 한자리에서 연달아 도착하므로, 자동 도착 대신 버튼으로 넘어감
 const tooClose = () => distance(lastSpot(), route()[s.at + 1]) < ARRIVE * 2;
+let kept = 0; // 시연으로 걷던 자리를 마지막으로 저장한 시각
 World.onMove = () => {
   hud();
+  if (s.mode === "demo" && s.city === 2 && World.walking && performance.now() - kept > 1000) keepSpot();
   const next = route()[s.at + 1];
   const sms = document.querySelector(".veil a.red"); if (ui.sos && s.mode === "gps" && smsLink()) { if (sms) sms.href = smsLink(); else if (document.querySelector(".veil")) render(); }
-  const live = s.mode === "gps" && s.started && s.screen === "trip" && !ui.sos && !checking && World.pos && World.gps === "ok";
+  const live = s.mode === "gps" && s.started && s.screen === "trip" && !ui.sos && !ui.quit && !s.paused && !checking && World.pos && World.gps === "ok";
   if (live && s.city === 1 && distance(World.pos, region().station) < STATION) return inCity();
   if (!(live && s.city === 2 && next && !needInn() && !tooClose() && distance(World.pos, next) < ARRIVE)) { hit = null; return; }
   // 오차가 큰 위치는 두 번 연속 가까워야 도착
   if (World.acc <= 50 || (hit && hit.at === s.at && hit.time !== World.time)) { hit = null; arrive(); } else if (!hit || hit.at !== s.at) hit = { at: s.at, time: World.time };
 };
 let hit = null;
-World.paused = () => ui.sos || s.screen !== "trip"; // 긴급 화면이나 티켓을 보는 동안 시연 이동을 멈춤
-document.addEventListener("visibilitychange", () => { if (!document.hidden && s.started && s.mode === "gps" && s.at < 2 && ["trip", "ticket"].includes(s.screen)) World.startGps(); }); // 화면을 껐다 켜면 끊긴 GPS를 다시 연결
+// 걷는 도중에 새로고침해도 걷던 자리에서 이어가게 함
+function keepSpot() { if (s.mode !== "demo" || s.city !== 2 || !World.pos) return; kept = performance.now(); s.walkAt = { lat: World.pos.lat, lng: World.pos.lng }; World.save(); save(); }
+World.paused = () => ui.sos || ui.quit || !!s.paused || s.screen !== "trip"; // 긴급 화면이나 티켓을 보는 동안 시연 이동을 멈춤
+document.addEventListener("visibilitychange", () => { if (document.hidden) return; if (s.screen === "trip") paintQuest(); if (s.started && !s.paused && s.mode === "gps" && s.at < 2 && ["trip", "ticket"].includes(s.screen)) World.startGps(); }); // 화면을 껐다 켜면 끊긴 GPS를 다시 연결
 addEventListener("online", () => { if (!World.note().hidden) actions.mapRetry(); });
-function go(screen) { s.screen = screen; ui.quit = false; ui.check = null; asks++; AI.turn++; // 이전 AI 요청의 답은 버림
+function go(screen) { s.screen = screen; ui.check = null; ui.quit = ui.menu = false; asks++; AI.turn++; // 이전 AI 요청의 답은 버림
   ui.message = ""; ui.info = ""; ui.mood = ""; ui.said = ""; ui.asked = ""; ui.thinking = false; render(); scrollTo(0, 0); }
 function draw() {
   s.c.real = {}; s.c.innName = ''; s.c.innAt = null; // 새 도시를 뽑으면 직접 적은 금액과 숙소는 지움
@@ -326,10 +399,10 @@ const actions = {
   },
   go: (v) => { go(v); if (v === "trip") World.onMove(); }, draw, arrive: reach, inCity: reach, sleep: reach,
   checkClose: () => { ui.check = null; render(); World.onMove(); }, manual: () => { if (ui.check && ui.check.hand) { ui.check = null; land(); } },
-  gpsRetry: () => World.startGps(), mapRetry: () => World.retryMap(render),
+  gpsRetry: () => { if (!s.paused) World.startGps(); }, mapRetry: () => World.retryMap(render),
   prep: (id) => { const done = s.prep || []; s.prep = done.includes(id) ? done.filter((x) => x !== id) : [...done, id]; render(); },
   openCity: () => { s.city = 1; ui.moving = true; go("trip"); World.onMove(); },
-  ride: () => { if (World.walking || s.city !== 1) return; lockWalk(); scrollTo(0, 0); World.ride(s.c.from, region().station, inCity); },
+  ride: () => { if (World.walking || s.paused || s.city !== 1) return; lockWalk(); scrollTo(0, 0); World.ride(s.c.from, region().station, inCity); },
   // 현위치를 약 100m 단위로 뭉뚱그려 출발지로 사용
   locate: () => {
     const fail = (t) => { ui.finding = false; if (s.screen === "plan") { ui.info = t; render(); } };
@@ -342,8 +415,28 @@ const actions = {
       s.c.from = { name: "현위치", lat, lng }; fail("현위치에서 출발해요.");
     }, (e) => fail(e.code === 1 ? "위치 권한이 꺼져 있어요. 역을 골라주세요." : "위치를 찾지 못했어요. 역을 골라주세요."), { timeout: 10000, maximumAge: 60000 });
   },
-  walk: () => { if (World.walking || ui.thinking) return; asks++; lockWalk(); scrollTo(0, 0); World.walkTo(goal(), needInn() ? sleep : arrive); },
-  zoneDone: () => { World.zones[ui.zone] = "done"; World.save(); hud(); },
+  walk: () => { if (World.walking || s.paused || ui.thinking) return; asks++; lockWalk(); scrollTo(0, 0); World.walkTo(goal(), needInn() ? sleep : arrive); },
+  // 직접 눌렀을 때만, 한 번만 완료됨
+  zoneDone: (id) => {
+    if (doneId || World.zones[id] !== "open") return;
+    World.zones[id] = "done"; World.save(); clocks.forEach(clearTimeout); clocks = []; doneId = id; if (ui.stage === "wait") ui.stage = "dock"; paintQuest();
+    later(cheer, 250); later(() => { doneId = ""; ui.stage = "dock"; paintQuest(); }, 700);
+  },
+  questFold: () => { ui.fold = !ui.fold; paintQuest(); if (!ui.fold) glide(part(".quest"), [{ transform: "translateY(10px) scale(.96)", opacity: 0 }, { transform: "none", opacity: 1 }], 240); },
+  questNext: () => { const list = quests(); if (!list.length) return; ui.zone = list[(list.findIndex((z) => z.id === ui.zone) + 1) % list.length].id; paintQuest(); },
+  // 지도 조작
+  mapZoom: (n) => World.zoom(Number(n)),
+  center: () => { if (!World.locate() && s.mode === "gps" && !s.paused) World.startGps(); },
+  follow: () => { if (World.tracking()) World.setFollow(false); else actions.center(); },
+  // 여행 관리
+  menu: () => { ui.menu = !ui.menu; paintDeck(); },
+  pause: () => {
+    if (!s.started || s.at >= 2) return; s.paused = !s.paused; ui.menu = false;
+    if (s.mode === "gps") { if (s.paused) { World.stop(); World.save(); } else World.startGps(); } else if (s.paused) keepSpot();
+    render();
+  },
+  quitAsk: () => { ui.menu = false; ui.quit = true; render(); const b = document.querySelector(".veil button"); if (b) b.focus({ preventScroll: true }); },
+  quitClose: () => { ui.quit = false; render(); const b = s.screen === "trip" ? part("[data-do=menu]") : document.querySelector(".links [data-do=quit]"); if (b) b.focus({ preventScroll: true }); if (s.screen === "trip") World.onMove(); },
   wipe: () => { if (ui.wipe) { World.clear(); Log.clear(s.mode); } ui.wipe = !ui.wipe; render(); },
   again: () => go("plan"),
   // 실제 여행을 같은 티켓, 같은 단계에서 시연으로 바꿈. 도시에 도착한 뒤라면 마지막으로 들른 곳에서 이어감
@@ -353,9 +446,9 @@ const actions = {
     if (s.city === 2) { const { lat, lng } = lastSpot(); World.pos = null; World.visit({ lat, lng }); }
     render();
   },
-  quit: () => { if (!ui.quit) { ui.quit = true; return render(); } ui.quit = false; actions.reset(); }, // 이미 들른 곳의 깃발과 추억은 남음
+  quit: () => { if (!ui.quit) return actions.quitAsk(); World.save(); ui.quit = false; actions.reset(); }, // 처음에는 확인 팝업을 띄움. 이미 들른 곳의 깃발과 추억은 남음
   depart: (mode) => {
-    s.started = true; s.slept = false; s.mode = mode; ui.open = false; World.load(mode);
+    endQuest(); s.started = true; s.slept = false; s.paused = false; s.found = []; s.walkAt = null; s.mode = mode; ui.open = false; World.load(mode);
     if (mode === "demo") { World.stop(); World.clear(); } else World.startGps(); // 시연은 매번 새 안개로 시작
     ui.photos = [null, null, null]; go("trip"); checkRain();
   },
@@ -365,10 +458,10 @@ const actions = {
   invite: async () => { const { date, start, time, budget, pace } = s.c; try { ui.info = await Together.send({ ids: s.ids, c: { date, start, time, budget, pace } }); } catch (e) { ui.info = "링크를 만들지 못했어요."; } render(); },
   share: async () => { try { ui.info = await Share.save({ day: day(), city: region(), from: s.c.from, rate: World.rate().toFixed(1), places: route().map((p, i) => ({ name: p.name, note: s.notes[i], photo: ui.photos[i], surprise: !liked(p, s.c) })) }); } catch (e) { ui.info = "이미지를 저장하지 못했어요."; } render(); },
   relax: (v) => { Object.assign(s.c, JSON.parse(v)); draw(); },
-  sos: () => { ui.sos = true; render(); const b = document.querySelector(".veil a, .veil button"); if (b) b.focus({ preventScroll: true }); }, sosClose: () => { ui.sos = false; render(); const b = document.querySelector(".sos"); if (b) b.focus({ preventScroll: true }); World.onMove(); },
+  sos: () => { ui.sos = true; ui.menu = false; render(); if (s.paused && s.mode === "gps") World.refresh(); /* 쉬는 동안 꺼둔 위치를 한 번만 새로 확인 */ const b = document.querySelector(".veil a, .veil button"); if (b) b.focus({ preventScroll: true }); }, sosClose: () => { ui.sos = false; render(); const b = document.querySelector(".sos"); if (b) b.focus({ preventScroll: true }); World.onMove(); },
  sosOpen: () => { ui.sos = false; ui.open = true; go("ticket"); },
   ...Home.actions, ...Prep.actions,
-  reset: () => { World.stop(); Home.mode = s.mode; Home.city = ""; Home.sure = false; ui.wipe = false; ui.zone = ""; const c = s.c; s = fresh(); s.c = { ...c, date: today(), from: stationOf(c.from.name) }; World.load(Home.mode); go("home"); },
+  reset: () => { World.stop(); endQuest(); Home.mode = s.mode; Home.city = ""; Home.sure = false; ui.wipe = false; ui.zone = ""; const c = s.c; s = fresh(); s.c = { ...c, date: today(), from: stationOf(c.from.name) }; World.load(Home.mode); go("home"); },
   choose: (v, key) => {
     const old = s.c[key];
     s.c[key] = Array.isArray(old) ? (old.includes(v) ? old.filter((x) => x !== v) : [...old, v]) : v; render();
@@ -376,12 +469,12 @@ const actions = {
 };
 const themeName = () => document.querySelector(".theme").setAttribute("aria-label", document.documentElement.dataset.theme === "light" ? "다크모드로 바꾸기" : "화이트모드로 바꾸기");
 themeName();
-document.addEventListener("click", (e) => { const b = e.target.closest("[data-do]"); if (b) actions[b.dataset.do](b.dataset.value, b.dataset.key); });
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-do]"); if (ui.menu && !e.target.closest(".admin")) actions.menu(); if (b) actions[b.dataset.do](b.dataset.value, b.dataset.key); });
 document.addEventListener("change", (e) => {
   if (e.target.id !== "from") return;
   s.c.from = stationOf(e.target.value); ui.info = s.c.from.name + "에서 출발해요."; render();
 });
-document.addEventListener("keydown", (e) => { if (e.key !== "Escape") return; if (ui.sos) actions.sosClose(); else if (ui.check) actions.checkClose(); });
+document.addEventListener("keydown", (e) => { if (e.key !== "Escape") return; if (ui.sos) actions.sosClose(); else if (ui.quit) actions.quitClose(); else if (ui.menu) { actions.menu(); part("[data-do=menu]").focus(); } else if (ui.check) actions.checkClose(); });
 document.addEventListener("submit", (e) => { e.preventDefault(); if (ui.thinking) return;
   // 답이 온 뒤에도 입력칸이 아래 고정 버튼에 가리지 않게
   const show = () => { const f = document.getElementById("say"); if (f) f.scrollIntoView({ block: "nearest" }); };
@@ -400,7 +493,7 @@ openShared();
 // 새로고침해도 하던 여행을 이어감
 if (s.started) {
   World.load(s.mode);
-  const here = lastSpot(); World.setRegion(region());
-  if (s.mode === "demo") { if (s.city === 2) World.visit({ lat: here.lat, lng: here.lng }); } else if (s.at < 2) World.startGps();
+  const here = (s.mode === "demo" && s.walkAt) || lastSpot(); World.setRegion(region());
+  if (s.mode === "demo") { if (s.city === 2) World.visit({ lat: here.lat, lng: here.lng }); } else if (s.at < 2 && !s.paused) World.startGps();
 } else World.load("gps"); // 전에 실제로 걸었던 곳은 티켓 지도에도 보임
 render();

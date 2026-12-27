@@ -41,9 +41,20 @@ const World = {
       if (!this.points.some(([a, b]) => distance({ lat: a, lng: b }, q) < 35)) { this.points.push([+q.lat.toFixed(5), +q.lng.toFixed(5)]); this.born[this.points.length - 1] = performance.now(); this.rateCache = null; }
     }
     ZONES.forEach((z) => { if (!this.zones[z.id] && distance(z, p) < ZONE_RADIUS) { this.zones[z.id] = "open"; if (this.onZone) this.onZone(z); } });
-    if (this.map && !this.view) this.map.setView([p.lat, p.lng], this.map.getZoom(), { animate: false });
+    if (this.map && this.tracking()) this.map.setView([p.lat, p.lng], this.map.getZoom(), { animate: false });
     this.draw(); if (this.onMove) this.onMove();
   },
+  // 지도 조작. follow: 내 위치를 따라감, touched: 사용자가 직접 움직인 지도(다시 그려도 그 자리를 지킴), near: 전국 지도에서 내 위치로 다가간 상태
+  follow: true, touched: false, near: false, onView: null,
+  calm: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  tracking() { return this.follow && (!this.view || this.near); },
+  setFollow(on) { this.follow = on; if (this.onView) this.onView(); },
+  locate() {
+    const p = this.pos || (this.view && this.extra.length ? { lat: this.extra[0][0], lng: this.extra[0][1] } : null); if (!this.map || !p) return false;
+    this.near = !!this.view; this.touched = true;
+    this.map.setView([p.lat, p.lng], Math.max(this.map.getZoom(), this.view ? 12 : 15), { animate: !this.calm() }); this.setFollow(true); return true;
+  },
+  zoom(n) { if (!this.map) return; this.touched = true; this.map.setZoom(Math.round(this.map.getZoom()) + n, { animate: !this.calm() }); },
   // gps: "off" 꺼짐, "finding" 찾는 중, "ok" 정상, "weak" 정확도 낮음, "denied" 권한 거부, "lost" 신호 없음, "none" 쓸 수 없는 브라우저
   gps: "off", acc: 0, time: 0, odd: null, first: true, turn: 0, // acc: 오차(m), time: 마지막으로 제대로 받은 시각, turn: 멈춘 뒤에 온 위치를 버리는 번호
   say(gps, acc) {
@@ -128,7 +139,7 @@ const World = {
   // 시연 모드: 도시까지 약 3.5초 동안 이동. 걸은 것이 아니므로 개척률에는 넣지 않음
   ride(from, to, done) {
     if (this.walking) return;
-    this.walking = true;
+    this.walking = true; this.near = this.touched = false; if (this.map && this.view === "nation") this.fitKorea(); // 이동하는 모습이 다 보이게
     this.play(3500, (t) => {
       this.pos = { lat: from.lat + (to.lat - from.lat) * t, lng: from.lng + (to.lng - from.lng) * t };
       this.extra.push([this.pos.lat, this.pos.lng]); this.draw();
@@ -137,7 +148,7 @@ const World = {
   // 시연 모드: 실제 길을 따라 약 5초 동안 걸어가는 것처럼 위치를 옮김
   async walkTo(to, done) {
     if (this.walking) return;
-    this.walking = true; const turn = this.turn;
+    this.walking = true; const turn = this.turn; this.setFollow(true);
     const road = await this.path(this.pos || this.region.station, to), spots = [];
     if (!this.walking || turn !== this.turn) return; // 길을 받는 동안 여행을 그만둔 경우
     road.forEach((p, i) => {
@@ -181,18 +192,28 @@ const World = {
       this.el.appendChild(this.note());
       this.fog = document.createElement("canvas"); this.fog.className = "fog"; this.el.appendChild(this.fog);
       this.marks = L.layerGroup().addTo(this.map);
+      this.fx = document.createElement("canvas"); this.fx.className = "fog fx"; this.el.appendChild(this.fx);
       this.map.on("move zoom viewreset resize", () => this.draw());
+      // 손으로 움직이면 따라가기를 멈춤. 현재 위치 버튼을 누르면 다시 따라감
+      const free = () => { this.touched = true; this.near = false; this.setFollow(false); };
+      this.map.on("dragstart", free).on("keydown", (e) => { if (/^Arrow/.test(e.originalEvent.key)) free(); }).on("zoomend", () => { if (this.onView) this.onView(); });
+      this.el.addEventListener("wheel", () => { this.touched = true; }, { passive: true });
     } else slot.appendChild(this.el);
     this.map.invalidateSize({ animate: false });
     if (stops.length > this.found && !view) this.foundAt = performance.now(); this.found = stops.length;
     this.stops = stops; this.view = view; this.flags = flags || [];
-    const A = areaOf(this.region), home = this.region.station;
-    if (view === "nation") this.map.fitBounds(KOREA, { paddingTopLeft: [0, innerWidth < 900 ? 48 : 0], paddingBottomRight: [0, innerWidth < 900 ? 20 : 0], animate: false });
+    const A = areaOf(this.region), home = this.region.station, id = view + "|" + this.region.id, same = this.viewId === id;
+    if (!same) { this.viewId = id; this.touched = this.near = false; this.follow = true; }
+    // 같은 지도를 다시 그릴 때는 사용자가 맞춘 위치와 확대를 그대로 둠
+    if (same && (view ? this.touched : !this.follow)) {}
+    else if (view === "nation") this.fitKorea();
     else if (view === "area") this.map.fitBounds([[A.south, A.west], [A.north, A.east]], { animate: false });
     else if (view === "stops" && stops.length) this.map.fitBounds([[home.lat, home.lng], ...stops.map((p) => [p.lat, p.lng])], { paddingTopLeft: [40, 64], paddingBottomRight: [40, innerWidth < 900 ? 64 : 40], animate: false });
-    else { const p = this.pos || stops[stops.length - 1] || home; this.map.setView([p.lat, p.lng], 15, { animate: false }); }
-    this.draw();
+    else { const p = this.pos || stops[stops.length - 1] || home; this.map.setView([p.lat, p.lng], same ? this.map.getZoom() : 15, { animate: false }); }
+    this.draw(); if (this.onView) this.onView();
   },
+  // 여행 화면에서는 왼쪽 위 상태 표시가 내 위치를 가리지 않게 조금 내림
+  fitKorea() { this.map.fitBounds(KOREA, { paddingTopLeft: [0, innerWidth < 900 ? (this.el.closest(".hero") ? 84 : 48) : 0], paddingBottomRight: [0, innerWidth < 900 ? 20 : 0], animate: false }); },
   // 지도를 못 불러왔을 때의 안내와 다시 시도 버튼. 지도와 함께 화면을 옮겨 다님
   good: 0,
   note() {
@@ -253,5 +274,29 @@ const World = {
     const me = this.hideMe ? null : this.pos ? this.pos : this.extra && this.extra.length ? { lat: this.extra[0][0], lng: this.extra[0][1] } : null;
     if (me) { const p = px(me.lat, me.lng); const g = x.createRadialGradient(p.x, p.y, 4, p.x, p.y, 26); const glow = light ? "rgba(110,132,40," : "rgba(207,230,110,"; g.addColorStop(0, glow + ".42)"); g.addColorStop(1, glow + "0)"); dot(p, 26, g); dot(p, 7, "#CFE66E", 2.5, "#101010"); }
     if (moving && !this.frame) this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw(); });
+  },
+  // 발견과 완료 효과: 겹겹이 퍼지는 물결, 은은한 빛, 작은 입자. 안개와 다른 캔버스에 그려서 지도를 다시 그리지 않음
+  // middle: true면 지도 가운데, 아니면 내 위치에서 퍼짐. 끝나면 스스로 멈춤
+  burst(middle) {
+    if (!this.fx || !this.el.isConnected) return;
+    const calm = this.calm(), start = performance.now(), size = this.map.getSize(), c = this.fx, x = c.getContext("2d"), k = Math.min(2, devicePixelRatio || 1), far = Math.min(150, Math.min(size.x, size.y) * .42);
+    const bits = calm ? [] : Array.from({ length: 24 }, (_, i) => ({ a: (i + Math.random() * .8) / 24 * Math.PI * 2, d: far * (.4 + Math.random() * .6), r: 1.2 + Math.random() * 1.6, white: i % 3 === 0, wait: Math.random() * 90 }));
+    cancelAnimationFrame(this.fxFrame);
+    const step = (now) => {
+      const t = Math.max(0, now - start), size = this.map.getSize(), light = document.documentElement.dataset.theme === "light", me = this.pos && !middle ? this.map.latLngToContainerPoint([this.pos.lat, this.pos.lng]) : { x: size.x / 2, y: size.y / 2 - 41 }; // 완료 체크의 가운데
+      if (c.width !== Math.round(size.x * k) || c.height !== Math.round(size.y * k)) { c.width = Math.round(size.x * k); c.height = Math.round(size.y * k); }
+      x.setTransform(k, 0, 0, k, 0, 0); x.clearRect(0, 0, size.x, size.y);
+      if (t >= (calm ? 500 : 1500) || !this.el.isConnected) return;
+      const ring = (r, a) => { x.beginPath(); x.arc(me.x, me.y, r, 0, 7); if (light) { x.lineWidth = 4; x.strokeStyle = "rgba(85,101,38," + a * .5 + ")"; x.stroke(); } x.lineWidth = 2; x.strokeStyle = "rgba(207,230,110," + a + ")"; x.stroke(); };
+      if (calm) ring(28, 1 - t / 500);
+      else {
+        const glow = t < 900 ? Math.sin(t / 900 * Math.PI) * .32 : 0;
+        if (glow) { const g = x.createRadialGradient(me.x, me.y, 0, me.x, me.y, far * .6); g.addColorStop(0, "rgba(207,230,110," + glow + ")"); g.addColorStop(1, "rgba(207,230,110,0)"); x.fillStyle = g; x.fillRect(me.x - far, me.y - far, far * 2, far * 2); }
+        [0, 170, 340].forEach((wait, i) => { const q = (t - wait) / 1050; if (q > 0 && q < 1) ring(12 + (far - i * 14) * (1 - (1 - q) ** 3), (1 - q) ** 1.6 * (.95 - i * .2)); });
+        bits.forEach((b) => { const q = (t - 60 - b.wait) / 950; if (q <= 0 || q >= 1) return; const d = 10 + b.d * (1 - (1 - q) ** 3); x.beginPath(); x.arc(me.x + Math.cos(b.a) * d, me.y + Math.sin(b.a) * d + 10 * q * q, b.r * (1 - q * .5), 0, 7); x.globalAlpha = 1 - q * q; x.fillStyle = b.white ? "#FFFFFF" : "#CFE66E"; x.fill(); if (light) { x.lineWidth = .8; x.strokeStyle = "#7F9238"; x.stroke(); } x.globalAlpha = 1; });
+      }
+      this.fxFrame = requestAnimationFrame(step);
+    };
+    this.fxFrame = requestAnimationFrame(step);
   }
 };
