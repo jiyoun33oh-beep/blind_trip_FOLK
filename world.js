@@ -126,7 +126,8 @@ const World = {
   // 지도는 한 번만 만들고, 화면이 바뀔 때마다 slot으로 옮겨 붙임
   // view: "" 내 위치 중심, "nation" 전국, "area" 도시 전체(목적지 위치를 숨김), "stops" 장소가 다 보이게
   // clear: 걷지 않았지만 안개를 걷어 보여줄 곳
-  mount(slot, stops, view, clear) {
+  // flags: 깃발을 꽂을 곳. count가 있으면 숫자도 씀
+  mount(slot, stops, view, clear, flags) {
     if (!this.map) {
       this.el = document.createElement("div"); this.el.className = "world"; slot.appendChild(this.el);
       this.map = L.map(this.el, { zoomControl: false, attributionControl: true, minZoom: 5, zoomSnap: .25, maxZoom: 18 }).setView([START.lat, START.lng], 15);
@@ -138,7 +139,8 @@ const World = {
       this.map.on("move zoom viewreset resize", () => this.draw());
     } else slot.appendChild(this.el);
     this.map.invalidateSize({ animate: false });
-    this.stops = stops; this.extra = (clear || []).map((p) => [p.lat, p.lng]);
+    this.nation = view === "nation"; // 전국에서는 땅 모양이 비치게 안개를 옅게
+    this.stops = stops; this.flags = flags || []; this.extra = (clear || []).map((p) => [p.lat, p.lng]);
     const A = areaOf(this.region), home = this.region.station;
     if (view === "nation") this.map.fitBounds(KOREA, { animate: false });
     else if (view === "area") this.map.fitBounds([[A.south, A.west], [A.north, A.east]], { animate: false });
@@ -151,7 +153,7 @@ const World = {
     const size = this.map.getSize(), k = Math.min(2, devicePixelRatio || 1), c = this.fog, x = c.getContext("2d");
     if (c.width !== size.x * k || c.height !== size.y * k) { c.width = size.x * k; c.height = size.y * k; }
     x.setTransform(k, 0, 0, k, 0, 0); x.clearRect(0, 0, size.x, size.y);
-    x.fillStyle = "rgba(24,52,74,.95)"; x.fillRect(0, 0, size.x, size.y);
+    x.fillStyle = this.nation ? "rgba(24,52,74,.78)" : "rgba(24,52,74,.95)"; x.fillRect(0, 0, size.x, size.y);
     x.globalCompositeOperation = "destination-out";
     const px = (lat, lng) => this.map.latLngToContainerPoint([lat, lng]);
     const mid = this.map.getCenter(), r = Math.abs(px(mid.lat + CLEAR / 111195, mid.lng).y - px(mid.lat, mid.lng).y) * 1.35 < 26 ? 26 : Math.abs(px(mid.lat + CLEAR / 111195, mid.lng).y - px(mid.lat, mid.lng).y) * 1.35; // 멀리서 봐도 길이 보이게
@@ -171,7 +173,13 @@ const World = {
     }
     x.globalCompositeOperation = "source-over"; x.textAlign = "center"; x.textBaseline = "middle"; x.font = "20px 'Do Hyeon', sans-serif";
     (this.stops || []).forEach((s, i) => { const p = px(s.lat, s.lng); x.fillStyle = "#18242E"; x.beginPath(); x.arc(p.x, p.y, 16, 0, 7); x.fill(); x.lineWidth = 2; x.strokeStyle = "#fff"; x.stroke(); x.fillStyle = "#fff"; x.fillText(i + 1, p.x, p.y + 1); });
-    if (this.extra && this.extra.length && !this.pos) { const p = px(...this.extra[0]); x.fillStyle = "#FF7A59"; x.strokeStyle = "#fff"; x.lineWidth = 4; x.beginPath(); x.arc(p.x, p.y, 10, 0, 7); x.fill(); x.stroke(); }
+    (this.flags || []).forEach((f) => {
+      const p = px(f.lat, f.lng), h = 34; x.lineJoin = "round"; x.lineCap = "round";
+      x.strokeStyle = "#18242E"; x.lineWidth = 3.5; x.beginPath(); x.moveTo(p.x, p.y); x.lineTo(p.x, p.y - h); x.stroke();
+      x.fillStyle = "#FF7A59"; x.lineWidth = 2; x.beginPath(); x.moveTo(p.x, p.y - h); x.lineTo(p.x + 27, p.y - h + 9.5); x.lineTo(p.x, p.y - h + 19); x.closePath(); x.fill(); x.stroke();
+      if (f.count) { x.fillStyle = "#18242E"; x.font = "14px 'Do Hyeon', sans-serif"; x.fillText(f.count, p.x + 9, p.y - h + 10); }
+    });
+    if (this.extra && this.extra.length && !this.pos && !this.hideMe) { const p = px(...this.extra[0]); x.fillStyle = "#FF7A59"; x.strokeStyle = "#fff"; x.lineWidth = 4; x.beginPath(); x.arc(p.x, p.y, 10, 0, 7); x.fill(); x.stroke(); }
     if (this.pos && !this.hideMe) { const p = px(this.pos.lat, this.pos.lng); x.fillStyle = "#FF7A59"; x.strokeStyle = "#fff"; x.lineWidth = 4; x.beginPath(); x.arc(p.x, p.y, 10, 0, 7); x.fill(); x.stroke(); }
   }
 };

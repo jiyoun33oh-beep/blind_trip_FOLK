@@ -1,7 +1,7 @@
 // [팀원 4 전용] 추첨과 일정 변경. 화면 코드는 여기에 넣지 마세요.
 const HOURS = { "반나절": 300, "당일": 840, "1박 2일": 2160 };
-const BUDGETS = { "5만원": 50000, "10만원": 100000, "20만원": 200000 }; // 교통비 포함
-const LODGING = 60000; // 1박 숙소비 어림값
+const BUDGETS = { "5만원": 50000, "10만원": 100000, "20만원": 200000, "30만원": 300000 }; // 교통비, 식비, 숙소비 포함
+const LODGING = 60000, MEAL = 10000, LOCAL = 6000; // 1박 숙소비, 한 끼, 하루 현지 교통비 어림값
 const RAD = Math.PI / 180;
 // 두 지점의 직선거리(m)
 function distance(a, b) {
@@ -21,10 +21,15 @@ function travel(from, region) {
   const viaSeoul = [from, region.station].some((p) => distance(p, START) < 60000); // 서울을 오가는 기차가 아니면 더 오래 걸린다고 봄
   return { min: Math.ceil((60 + km * .5) * (viaSeoul ? 1 : 1.4) / 10) * 10, fare: Math.max(5000, Math.round(km * .185) * 1000) };
 }
+// 장소 비용을 뺀 나머지 비용(원)과,
 // 도시에 도착하는 시각, 그 도시를 떠나야 하는 시각, 현지에서 쓸 수 있는 돈
+function costs(c, region) {
+  const days = c.time === "1박 2일" ? 2 : 1;
+  return { fare: travel(c.from, region).fare * 2, local: LOCAL * days, meals: c.time === "반나절" ? 0 : MEAL * (days === 2 ? 3 : 1), lodging: days === 2 ? LODGING : 0 };
+}
 function limits(c, region) {
-  const start = toMin(c.start), go = travel(c.from, region), night = c.time === "1박 2일";
-  return { clock: start + go.min, end: night ? 22 * 60 : Math.min(start + HOURS[c.time], 23 * 60 + 30) - go.min, money: BUDGETS[c.budget] - go.fare * 2 - (night ? LODGING : 0) };
+  const start = toMin(c.start), go = travel(c.from, region), night = c.time === "1박 2일", x = costs(c, region);
+  return { clock: start + go.min, end: night ? 22 * 60 : Math.min(start + HOURS[c.time], 23 * 60 + 30) - go.min, money: BUDGETS[c.budget] - x.fare - x.local - x.meals - x.lodging };
 }
 const regionOf = (route) => REGIONS.find((r) => r.id === (route[0] || {}).region) || REGIONS[0];
 const toMin = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
@@ -66,7 +71,7 @@ function drawPlaces(c) {
 // 하나만 풀었을 때 실제로 티켓이 나오는 조건만 제안
 function suggestRelax(c) {
   const tries = [];
-  if (c.budget !== "20만원") tries.push({ label: "예산을 20만원으로", now: "지금은 " + c.budget, change: { budget: "20만원" } });
+  ["20만원", "30만원"].filter((b) => BUDGETS[b] > BUDGETS[c.budget]).forEach((b) => tries.push({ label: "예산을 " + b + "으로", now: "지금은 " + c.budget, change: { budget: b } }));
   if (c.time !== "당일") tries.push({ label: "당일치기로", now: "지금은 " + c.time, change: { time: "당일" } });
   if (c.pace !== "부지런하게") tries.push({ label: "조금 부지런하게", now: "머무는 시간을 줄여요", change: { pace: "부지런하게" } });
   c.avoid.forEach((a) => tries.push({ label: a + "도 괜찮아요", now: "지금은 제외", change: { avoid: c.avoid.filter((x) => x !== a) } }));
