@@ -3,7 +3,7 @@
 // 여행 화면의 상황 버튼 자리(.talk)를 채팅창으로 바꿔 끼웁니다. app.js는 고치지 않습니다.
 const AI = {
   ready: false, // true로 바꾸면 모두에게 켜집니다. 내 PC(localhost)에서는 false여도 채팅이 보입니다.
-  url: "",      // Vercel 배포 주소. 예: https://내프로젝트.vercel.app/api/understand
+  url: "https://blindtripfolk.vercel.app/api/understand", // Vercel 배포 주소
   log: [], offer: null, before: null, rainAt: null, turn: 0, // 대화, 제안 중인 조건, 되돌릴 일정
   HELLO: "지금 어때요? 날씨, 몸 상태, 하고 싶은 것을 편하게 말해 주세요.",
   TAGS: ["자연", "책과 전시", "오래된 골목", "손으로 체험", "사진"],
