@@ -113,7 +113,9 @@ const screens = {
       <div class="dock">${s.started ? `<button class="main" data-do="go" data-value="trip">여행 계속하기${icon("next")}</button>` : `<button class="main" data-do="depart" data-value="gps">안개 속으로 출발${icon("next")}</button>`}</div>
       ${s.started ? "" : `<button class="chip demo" data-do="depart" data-value="demo">${icon("play")}<span>걷지 않고 시연해보기<small>실제 위치 대신 가상으로 움직여요</small></span></button>`}
       <div class="links">${Together.ready && !s.started ? `<button class="link" data-do="invite">${icon("share")}${esc(ui.info || "친구와 같은 여행 하기")}</button>` : ""}
-      <button class="link" data-do="open">${icon(ui.open ? "lock" : "eye")}${ui.open ? "다시 가리기" : "불안하면 지금 전부 공개"}</button></div>
+      <button class="link" data-do="open">${icon(ui.open ? "lock" : "eye")}${ui.open ? "다시 가리기" : "불안하면 지금 전부 공개"}</button>
+      ${s.started && s.mode === "gps" && s.city < 2 ? `<button class="link" data-do="toDemo">${icon("play")}걷지 않고 시연으로 보기</button>` : ""}
+      ${s.started ? `<button class="link" data-do="quit">${icon("close")}${ui.quit ? "한 번 더 누르면 여행을 그만둬요" : "이 여행 그만두기"}</button>` : ""}</div>
     </div></main>`; },
 
   trip: () => { const r = route(), p = r[s.at], next = r[s.at + 1], demo = s.mode === "demo", city = region(), go = travel(s.c.from, city), rise = ui.moving ? " rise" : ""; return `<main class="screen trip">
@@ -130,7 +132,7 @@ const screens = {
         ${ui.photos[s.at] ? `<img class="shot" src="${esc(ui.photos[s.at])}" alt="내가 남긴 도전 사진">` : ""}
         ${Photo.ready ? `<button class="chip" data-do="photo">${icon("camera")}${ui.photos[s.at] ? "사진 다시 찍기" : "도전 사진 남기기"}</button>` : ""}</div></section>` : ""}
     ${s.city < 2 ? `<section class="place${rise}"><small>${s.city ? "오늘의 도시" : "오늘의 도시는 비밀"}</small><h1>${s.city ? city.name : "어디일까요?"}</h1><p class="big">${esc(city.hint)}</p></section>
-    <section class="next"><h2>${s.city ? city.station.name + "까지" : "거기까지"}</h2><p class="far">약 ${span(go.min)}<span>편도 약 ${won(go.fare)}</span></p><p>거리로 어림한 값이에요. ${s.city ? "실제 차편과 요금은 예매할 때 확인하세요." : "표를 사기 직전에 열어보세요."}</p></section>
+    <section class="next"><h2>${s.city ? city.station.name + "까지" : "거기까지"}</h2><p class="far">약 ${span(go.min)}<span>편도 약 ${won(go.fare)}</span></p><p>어림한 값이에요. ${s.city ? "실제 차편과 요금은 예매할 때 확인하세요." : "표를 사기 직전에 열어보세요."}</p></section>
     ${s.city ? Prep.checks(s.c, r, s.prep || []) : ""}
     <div class="dock"><button class="main stick" data-do="${!s.city ? "openCity" : demo ? "ride" : "inCity"}">${!s.city ? icon("eye") + "도시 열어보기" : demo ? icon("train") + "시연: " + city.station.name + "으로 이동" : icon("pin") + city.station.name + "에 도착했어요"}</button></div>`
     : needInn() ? `<section class="next${rise}"><h2>첫째 날의 마지막</h2><p class="clue">${esc(s.c.innName || innOf(city).name + " 근처 숙소")}에서 하룻밤</p>
@@ -154,7 +156,7 @@ const screens = {
       ${smsLink() ? `<a class="main red" href="${esc(smsLink())}">${icon("send")}내 위치 문자 쓰기</a>` : ""}<button class="chip" data-do="sosOpen">${icon("eye")}목적지 전부 확인하기</button>
       <button class="link center" data-do="sosClose">괜찮아요, 계속할게요</button></section></div>`
     : ui.check ? `<div class="veil"><section role="dialog" aria-modal="true" aria-label="도착 확인"><h1 class="small">${esc(ui.check.title)}</h1><p>${esc(ui.check.text)}</p>
-      <button class="main" data-do="checkClose">${ui.check.hand ? "아직이에요" : "계속 찾아가기"}</button>${ui.check.hand ? `<button class="chip" data-do="manual">${icon("check")}네, 도착했어요</button>` : ""}</section></div>` : ""}</main>`; },
+      <button class="main" data-do="checkClose">${ui.check.hand ? "아직이에요" : "계속 찾아가기"}</button>${ui.check.hand ? `<button class="chip" data-do="manual">${icon("check")}네, 도착했어요</button>` : ""}${s.city < 2 ? `<button class="chip" data-do="toDemo">${icon("play")}걷지 않고 시연으로 보기</button>` : ""}</section></div>` : ""}</main>`; },
 
   record: () => { const city = region(), opened = ZONES.filter((z) => z.region === city.id && World.zones[z.id]); return `<main class="screen clear">
     <section class="stage"><div class="slot"></div></section>
@@ -296,7 +298,7 @@ let hit = null;
 World.paused = () => ui.sos || s.screen !== "trip"; // 긴급 화면이나 티켓을 보는 동안 시연 이동을 멈춤
 document.addEventListener("visibilitychange", () => { if (!document.hidden && s.started && s.mode === "gps" && s.at < 2 && ["trip", "ticket"].includes(s.screen)) World.startGps(); }); // 화면을 껐다 켜면 끊긴 GPS를 다시 연결
 addEventListener("online", () => { if (!World.note().hidden) actions.mapRetry(); });
-function go(screen) { s.screen = screen; ui.check = null; asks++; AI.turn++; // 이전 AI 요청의 답은 버림
+function go(screen) { s.screen = screen; ui.quit = false; ui.check = null; asks++; AI.turn++; // 이전 AI 요청의 답은 버림
   ui.message = ""; ui.info = ""; ui.mood = ""; ui.said = ""; ui.asked = ""; ui.thinking = false; render(); scrollTo(0, 0); }
 function draw() {
   s.c.real = {}; s.c.innName = ''; s.c.innAt = null; // 새 도시를 뽑으면 직접 적은 금액과 숙소는 지움
@@ -344,6 +346,8 @@ const actions = {
   zoneDone: () => { World.zones[ui.zone] = "done"; World.save(); hud(); },
   wipe: () => { if (ui.wipe) { World.clear(); Log.clear(s.mode); } ui.wipe = !ui.wipe; render(); },
   again: () => go("plan"),
+  toDemo: () => { ui.check = null; if (s.started && s.city < 2 && s.at < 0) actions.depart("demo"); }, // 역에 도착하기 전이면 같은 티켓을 시연으로
+  quit: () => { if (!ui.quit) { ui.quit = true; return render(); } ui.quit = false; actions.reset(); }, // 이미 들른 곳의 깃발과 추억은 남음
   depart: (mode) => {
     s.started = true; s.slept = false; s.mode = mode; ui.open = false; World.load(mode);
     if (mode === "demo") { World.stop(); World.clear(); } else World.startGps(); // 시연은 매번 새 안개로 시작
