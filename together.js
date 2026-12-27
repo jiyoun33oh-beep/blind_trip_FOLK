@@ -1,6 +1,6 @@
 // [팀원 5 전용] 친구와 같은 여행 하기
 const Together = {
-  ready: false,
+  ready: true,
 
   async send(trip) {
     const { date, start, time, budget, pace } = trip.c;
@@ -59,6 +59,7 @@ const Together = {
     sheet.innerHTML = `
       <section style="display:grid;gap:14px">
         <h1 class="small" id="nearby-title">주변 친구 찾기</h1>
+        <p style="background:var(--peach);color:var(--ink);padding:12px 16px;border-radius:16px;font-weight:700">시연용 화면이에요. 아래 친구와 거리는 가상이고, 내 위치는 보내지 않아요.</p>
         <p>승인하면 1km 안에서 서로 승인한 친구끼리 별명과 대략적인 거리를 볼 수 있어요.</p>
         <div aria-live="polite" style="display:grid;gap:8px"></div>
         <button class="main" type="button"></button>
@@ -93,7 +94,8 @@ const Together = {
   connect() {
     const app = document.getElementById("app");
     const insert = () => {
-      const target = app.querySelector('footer [data-do="depart"][data-value="gps"], .trip .place small, .trip .next h2');
+      if (typeof s === "undefined" || !s.started || s.mode !== "demo") return; // 가상 친구를 실제로 오해하지 않게 시연 모드에서만 보임
+      const target = app.querySelector(".trip .place small, .trip .next h2");
       if (!target || app.querySelector("[data-nearby]")) return;
       const button = document.createElement("button");
       button.type = "button";
@@ -101,7 +103,7 @@ const Together = {
       button.style.cssText = "justify-self:end;width:fit-content;min-height:44px;padding:6px 0 6px 10px;border:0;background:none;color:var(--mint);font-size:14px;font-weight:700;display:inline-flex;align-items:center;gap:6px";
       button.innerHTML = `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
         <circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 5 0 0 1 14 0v1M16 5a3.5 3.5 0 0 1 0 7m2 3q4 1 4 5"/>
-      </svg>주변 친구 찾기`;
+      </svg>주변 친구(시연)`;
       button.onclick = () => this.open();
       if (target.matches("small, h2")) {
         const row = document.createElement("div");

@@ -54,3 +54,5 @@ article { padding: 12px 0; border-top: 2px dotted #5C7F68; } article > div { dis
 footer { display: grid; gap: 8px; } footer .chip { width: 100%; } .veil { z-index: 5; }
 .shot { width: 100%; max-height: 220px; object-fit: cover; border-radius: 16px; margin-top: 8px; }
 .slot.tall { height: 300px; }
+select { width: 100%; min-width: 0; height: 48px; padding: 0 12px; border: 0; border-radius: 24px; background: #fff; color: var(--ink); font: inherit; font-size: 16px; }
+.hero .slot.wide-map { height: 330px; }
