@@ -1,13 +1,13 @@
 /* [팀원 1 전용] 색은 여기서 바꾸면 전체에 적용됩니다. 지도 그림의 색은 map.js에 있습니다 */
 :root { --fog: #18344A; --deep: #10273A; --coral: #FF7A59; --peach: #FFB199; --mint: #CFE6D2; --ink: #18242E; --line: #7F98AA; --red: #C62828; }
-* { box-sizing: border-box; }
+* { box-sizing: border-box; } html { scroll-padding-bottom: 90px; }
 body { margin: 0; background: var(--deep); color: #fff; font: 16px/1.5 "IBM Plex Sans KR", sans-serif; word-break: keep-all; }
 button, input { font: inherit; color: inherit; } button { cursor: pointer; }
 :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 h1, h2, p, dl, dd, ol { margin: 0; }
 h1, .logo, .names, article i, .map text { font-family: "Do Hyeon", sans-serif; font-weight: 400; font-style: normal; }
 h1 { font-size: 42px; line-height: 1.15; } h1.small { font-size: 32px; } h2, label { font-size: 15px; font-weight: 700; } h2 + div { margin-top: 8px; }
-.screen { position: relative; max-width: 430px; min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: 24px 24px 28px; background: var(--fog); display: flex; flex-direction: column; justify-content: space-between; gap: 16px; overflow: hidden; }
+.screen { position: relative; max-width: 430px; min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: 24px 24px 28px; background: var(--fog); display: flex; flex-direction: column; justify-content: space-between; gap: 16px; overflow: hidden; overflow: clip; } /* clip이어야 아래 버튼(.stick)이 화면에 붙음 */
 header, .groups { display: flex; flex-direction: column; gap: 14px; } .groups { gap: 20px; }
 .top { display: flex; justify-content: space-between; align-items: center; } .top span { display: flex; gap: 14px; }
 .logo { font-size: 22px; } .logo b { font-weight: 400; color: var(--peach); }
@@ -40,7 +40,7 @@ dl { display: grid; grid-template-columns: repeat(3, auto); gap: 12px; } .wide {
 .trip { padding-top: 0; gap: 14px; } .hero { position: relative; } .hero .slot { height: 236px; margin-top: 64px; } .hero .top { position: absolute; left: 0; right: 0; top: 0; padding: 10px 24px; background: var(--fog); }
 .place { display: grid; gap: 6px; } .place small { margin: 0; color: var(--peach); font-weight: 700; } .place h1 { font-size: 36px; } .big { font-size: 18px; line-height: 1.4; font-weight: 500; overflow-wrap: anywhere; } .big b { color: var(--peach); }
 .next { padding: 14px 0; border-top: 2px dotted var(--line); border-bottom: 2px dotted var(--line); } .next h2 { color: var(--peach); }
-.talk { display: grid; gap: 8px; } form { display: flex; gap: 8px; } form input { margin: 0; } form .chip { flex-shrink: 0; }
+.talk { display: grid; gap: 8px; } form { display: flex; gap: 8px; } form input { margin: 0; } form .chip { flex-shrink: 0; } .credit { margin: 0; } .credit a { color: inherit; }
 .veil { position: fixed; z-index: 2; inset: 0; background: rgba(8, 20, 30, .78); display: flex; align-items: flex-end; justify-content: center; } .veil section { width: 100%; max-width: 430px; background: var(--deep); border-radius: 28px 28px 0 0; padding: 28px 24px; display: grid; gap: 12px; }
 /* 기록 */
 .clear { background: var(--mint); color: var(--ink); } .clear .slot { height: 250px; } .clear :focus-visible { outline-color: var(--ink); }
