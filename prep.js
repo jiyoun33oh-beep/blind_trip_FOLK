@@ -50,6 +50,45 @@ const Prep = {
     else this.said = fail ? "지금은 지도 검색이 안 돼요. " + INN_AT[city.id].name + " 근처로 안내할게요." : "지도에서 찾지 못했어요. 도로명 주소로 다시 찾아보세요.";
     render();
   },
+  // 첫날 마지막 장소와 둘째 날 장소 양쪽에서 가까운 숙소 세 곳. 장소 이름은 알려주지 않음
+  picks: [], picksFor: "", looking: false,
+  tripKey: () => s.ids.join() + innKind(s.c),
+  async nearInns() {
+    if (this.looking || Date.now() - this.last < 1500) return;
+    const key = this.tripKey(), city = region(), [, a, b] = route(), kinds = innKind(s.c) === "게스트하우스" ? ["guest house", "hostel", "hotel"] : ["hotel", "motel"];
+    this.looking = true; this.picks = []; this.picksFor = key; this.said = ""; render();
+    const pad = .02, box = [Math.min(a.lng, b.lng) - pad, Math.max(a.lat, b.lat) + pad, Math.max(a.lng, b.lng) + pad, Math.min(a.lat, b.lat) - pad].map((n) => n.toFixed(4)).join(",");
+    const found = new Map(); let fail = false;
+    for (const kind of kinds) { // 세 곳이 모일 때까지만, 1초 넘게 띄워서 차례로 물어봄
+      if (found.size >= 3) break;
+      const wait = this.last + 1200 - Date.now(); if (wait > 0) await new Promise((ok) => setTimeout(ok, wait));
+      this.last = Date.now();
+      try {
+        const res = await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=kr&accept-language=ko&limit=30&bounded=1&viewbox=" + box + "&amenity=" + encodeURIComponent(kind), { signal: AbortSignal.timeout(8000) });
+        if (!res.ok) throw new Error("지도 검색 오류 " + res.status);
+        (await res.json()).forEach((x) => {
+          const p = { name: String(x.name || "").trim().slice(0, 30), lat: Number(x.lat), lng: Number(x.lon), address: String(x.display_name || "").split(",").slice(0, 4).join(",") };
+          if (p.name && p.lat && p.lng && ["hotel", "motel", "hostel", "guest_house"].includes(x.type)) found.set(p.name, { ...p, far: (distance(p, a) + distance(p, b)) / 2 });
+        });
+      } catch (e) { fail = true; break; }
+      if (this.tripKey() !== key) break;
+    }
+    this.looking = false;
+    if (this.tripKey() === key && region().id === city.id) {
+      this.picks = [...found.values()].sort((x, y) => x.far - y.far).slice(0, 3);
+      if (!this.picks.length) this.said = fail ? "지금은 추천을 불러오지 못했어요. 여기어때에서 찾아보세요." : "가까운 숙소를 지도에서 찾지 못했어요. 여기어때에서 찾아보세요.";
+    }
+    render();
+  },
+  pickInn(i) {
+    const p = this.picks[i]; if (!p || this.picksFor !== this.tripKey()) return;
+    s.c.innName = p.name; s.c.innAt = { region: region().id, name: p.name, lat: p.lat, lng: p.lng, address: p.address }; this.said = ""; render();
+  },
+  suggest(c) {
+    const list = this.picksFor === this.tripKey() ? this.picks : [], km = (m) => (m < 1000 ? Math.round(m / 100) * 100 + "m" : (m / 1000).toFixed(1) + "km");
+    return `<button class="pick" data-do="nearInns" style="width:100%;justify-content:center"${this.looking ? " disabled" : ""}>${icon("spark")}${this.looking ? "가까운 숙소를 찾는 중" : "들를 곳과 가까운 숙소 추천"}</button>
+      ${list.length ? `<div class="picks" style="display:grid;grid-template-columns:1fr;gap:8px;padding:0;border:0" role="group" aria-label="추천 숙소">${list.map((p, i) => `<button class="pick" aria-pressed="${!!c.innAt && c.innAt.lat === p.lat && c.innAt.lng === p.lng}" data-do="pickInn" data-value="${i}" style="width:100%"><span>${esc(p.name)}<small>들를 두 곳에서 평균 ${km(p.far)}</small></span></button>`).join("")}</div><small>거리만 보고 골랐어요. 가격, 후기, 빈방은 여기어때에서 확인하세요.</small>` : ""}`;
+  },
   // 여기어때 검색 결과로 연결. 동네, 떠나는 날부터 1박, 한 명이 미리 들어감
   stays(c, town) {
     const out = new Date(c.date + "T12:00Z"); out.setUTCDate(out.getUTCDate() + 1);
@@ -64,7 +103,7 @@ const Prep = {
     const { total, left } = this.sum(s.c, route()), put = (at, v) => { const e = document.getElementById(at); if (e) e.textContent = v; };
     put("mark-" + id, text ? "직접 적은 금액" : "어림값"); put("bill-total", won(total)); put("bill-name", this.leftName(left)); put("bill-left", won(Math.abs(left)));
   },
-  actions: { findInn: () => Prep.findInn(), openPrep: () => { s.city = 1; render(); const h = document.querySelector(".prep"); if (h) h.scrollIntoView({ block: "center" }); } },
+  actions: { findInn: () => Prep.findInn(), nearInns: () => Prep.nearInns(), pickInn: (v) => Prep.pickInn(Number(v)), openPrep: () => { s.city = 1; render(); const h = document.querySelector(".prep"); if (h) h.scrollIntoView({ block: "center" }); } },
   // 이름을 가린 일정표. 1박 2일이면 숙소를 거쳐 둘째 날로 이어짐
   days(c, route) {
     const said = { city: "도시 도착", inn: "숙소 도착, " + innKind(c), morning: "숙소에서 출발", home: "출발지에 돌아옴" }, rows = schedule(c, route), nth = ["첫 번째 장소", "두 번째 장소", "세 번째 장소"];
@@ -78,10 +117,10 @@ const Prep = {
     const list = [
       near ? ["go", "가는 길", [["대중교통 길찾기", "https://map.kakao.com/link/to/" + encodeURIComponent(st.name) + "," + st.lat + "," + st.lng]]]
         : ["go", "왕복 기차표", [["요금과 시간표", web((c.from.name !== "현위치" ? c.from.name + " " : start ? start.name + " " : "") + st.name + " 기차 시간표 요금")], ["코레일 예매", "https://www.korail.com"]]],
-      ...(isNight(c) ? [["stay", "숙소, " + area + " 근처", [["여기어때에서 찾기", this.stays(c, town)], ["지도에서 보기", map(town + " " + innKind(c))]]]] : [])
+      ...(isNight(c) ? [["stay", "숙소, " + area + " 근처", [["여기어때에서 찾기", this.stays(c, c.innAt ? (c.innAt.name.includes(r.name) ? "" : r.name + " ") + c.innAt.name : town)], ["지도에서 보기", map(town + " " + innKind(c))]]]] : [])
     ];
     return `<section class="prep"><h2>떠나기 전에 확인</h2>${list.map(([id, name, links]) => `<div><p><b>${name}</b>${links.map(([label, url]) => `<a style="margin-right:14px" href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}</a>`).join("")}</p><button class="chip" aria-pressed="${done.includes(id)}" aria-label="${name} 확인함" data-do="prep" data-value="${id}">${done.includes(id) ? "확인함" : "확인 전"}</button></div>`).join("")}
-      ${isNight(c) ? `<label style="display:grid;gap:6px;font-size:13px">예약한 숙소 이름<input id="inn-name" maxlength="30" autocomplete="off" placeholder="정했으면 적어주세요" value="${esc(c.innName || "")}"></label><button class="pick" data-do="findInn" style="width:100%;justify-content:center"${this.finding ? " disabled" : ""}>${icon("pin")}${this.finding ? "찾는 중" : "지도에 표시"}</button><small id="inn-said" aria-live="polite">${esc(this.said || (c.innAt ? "지도에 표시했어요: " + c.innAt.address : "이름으로 못 찾으면 도로명 주소를 적어보세요."))}</small>` : ""}
+      ${isNight(c) ? `${this.suggest(c)}<label style="display:grid;gap:6px;font-size:13px">예약한 숙소 이름<input id="inn-name" maxlength="30" autocomplete="off" placeholder="정했으면 적어주세요" value="${esc(c.innName || "")}"></label><button class="pick" data-do="findInn" style="width:100%;justify-content:center"${this.finding ? " disabled" : ""}>${icon("pin")}${this.finding ? "찾는 중" : "지도에 표시"}</button><small id="inn-said" aria-live="polite">${esc(this.said || (c.innAt ? "지도에 표시했어요: " + c.innAt.address : "이름으로 못 찾으면 도로명 주소를 적어보세요."))}</small>` : ""}
       <small>${s.started ? "" : "찾은 금액은 아래 예산안에 적어주세요. "}${list.every((x) => done.includes(x[0])) ? "모두 확인했어요. 이제 떠나면 돼요!" : "빈자리는 앱이 알 수 없어요. 열어서 확인한 뒤 표시해 주세요."}</small></section>`;
   }
 };
