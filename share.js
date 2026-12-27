@@ -44,7 +44,7 @@ const Share = {
     const w = x.measureText("BLIND ").width; x.fillStyle = "#fff"; x.fillText("TRIP", 72 + w, 104);
     x.textAlign = "right"; x.fillText(trip.day, this.W - 72, 104); x.textAlign = "left";
     x.font = "100px 'Do Hyeon', sans-serif"; x.fillText("모르는 채로", 72, 216); x.fillText("세 곳을 열었어요", 72, 318);
-    this.map(x, 350, 424);
+    await this.map(x, 350, 424, trip);
 
     // 장소 세 곳
     trip.places.forEach((p, i) => {
@@ -68,26 +68,40 @@ const Share = {
     return c;
   },
 
-  // 앱의 안개 지도(map.js)와 같은 그림
-  map(x, top, height) {
-    const k = this.W / 390, shift = -68, // 지도에서 장소 세 곳이 모두 보이는 높이
-       layer = document.createElement("canvas"); layer.width = this.W; layer.height = height;
-    const f = layer.getContext("2d"), P = (d) => new Path2D(d);
-    const city = (g) => {
-      g.fillStyle = this.MINT; g.fillRect(0, 0, 390, 300);
-      g.fillStyle = "#7FBFE3"; g.fill(P("M-10 268C60 232 120 292 200 262S330 226 400 252V310H-10Z"));
-      g.fillStyle = "#86BE8E"; [[86, 62, 96, 74], [288, 128, 84, 66], [214, 22, 60, 48]].forEach((r) => { this.round(g, ...r, 13); g.fill(); });
-      g.strokeStyle = "#fff"; g.lineWidth = 11; g.stroke(P("M-10 156H400M200 -10V310")); g.lineWidth = 6; g.stroke(P("M52 -10V310M284 -10V310M-10 44H400M-10 214H400M112 156V310"));
-    };
-    x.save(); x.beginPath(); x.rect(0, top, this.W, height); x.clip(); x.translate(0, top); x.scale(k, k); x.translate(0, shift); city(x); x.restore();
-    f.fillStyle = "rgba(24,52,74,.94)"; f.fillRect(0, 0, this.W, height); f.scale(k, k); f.translate(0, shift);
-    f.globalCompositeOperation = "destination-out"; f.lineCap = "round"; f.lineJoin = "round"; f.strokeStyle = "rgba(0,0,0,.07)";
-    for (let n = 92; n >= 44; n -= 1.2) { f.lineWidth = n; WALKS.forEach((d) => f.stroke(P(d))); }
-    x.drawImage(layer, 0, top);
-    x.save(); x.beginPath(); x.rect(0, top, this.W, height); x.clip(); x.translate(0, top); x.scale(k, k); x.translate(0, shift);
-    x.strokeStyle = this.CORAL; x.lineWidth = 3; x.lineCap = "round"; x.setLineDash([.5, 9]); WALKS.forEach((d) => x.stroke(P(d))); x.setLineDash([]);
-    SPOTS.forEach(([a, b], i) => { if (i) this.dot(x, a, b, i, 16); else { x.fillStyle = this.INK; x.beginPath(); x.arc(a, b, 7, 0, 7); x.fill(); } });
-    x.restore();
+  // 실제 지도(OpenStreetMap) 위에 내가 걸은 길만 안개를 걷어서 그림
+  async map(x, top, height, trip) {
+    const W = this.W, stops = trip.places.map((p) => PLACES.find((q) => q.name === p.name)).filter(Boolean);
+    const rad = Math.PI / 180, gx = (lng) => (lng + 180) / 360, gy = (lat) => (1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2; // 지도 좌표(0~1)
+    const all = [START, ...stops], xs = all.map((p) => gx(p.lng)), ys = all.map((p) => gy(p.lat));
+    const size = Math.min((W - 260) / Math.max(Math.max(...xs) - Math.min(...xs), 1e-5), (height - 120) / Math.max(Math.max(...ys) - Math.min(...ys), 1e-5), 256 * 2 ** 16); // 세계 전체의 픽셀 너비
+    const ox = (Math.max(...xs) + Math.min(...xs)) / 2 * size - W / 2, oy = (Math.max(...ys) + Math.min(...ys)) / 2 * size - height / 2;
+    const at = (lat, lng) => [gx(lng) * size - ox, gy(lat) * size - oy];
+    const make = () => { const c = document.createElement("canvas"); c.width = W; c.height = height; return c; };
+
+    const base = make(), g = base.getContext("2d"); g.fillStyle = this.MINT; g.fillRect(0, 0, W, height);
+    const z = Math.min(18, Math.max(1, Math.ceil(Math.log2(size / 256) - .6))), t = size / 2 ** z, jobs = [];
+    for (let i = Math.floor(ox / t); i * t < ox + W; i++) for (let j = Math.floor(oy / t); j * t < oy + height; j++)
+      jobs.push(this.tile(z, i, j).then((img) => { if (img) g.drawImage(img, i * t - ox, j * t - oy, t + .6, t + .6); return !!img; }));
+    const got = location.protocol.startsWith("http") ? (await Promise.all(jobs)).some(Boolean) : false;
+    if (!got) { g.strokeStyle = "#fff"; g.lineWidth = 6; for (let n = 40; n < W; n += 110) { g.beginPath(); g.moveTo(n, 0); g.lineTo(n, height); g.moveTo(0, n); g.lineTo(W, n); g.stroke(); } } // 지도를 못 받으면 격자
+
+    const fog = make(), f = fog.getContext("2d"), r = Math.max(46, 175 / 40075017 * size / Math.cos(37.55 * rad));
+    f.fillStyle = "rgba(24,52,74,.95)"; f.fillRect(0, 0, W, height); f.globalCompositeOperation = "destination-out";
+    [...World.points, ...all.map((p) => [p.lat, p.lng])].forEach(([lat, lng]) => {
+      const [a, b] = at(lat, lng); if (a < -r || b < -r || a > W + r || b > height + r) return;
+      const d = f.createRadialGradient(a, b, r * .5, a, b, r); d.addColorStop(0, "#000"); d.addColorStop(1, "rgba(0,0,0,0)"); f.fillStyle = d; f.beginPath(); f.arc(a, b, r, 0, 7); f.fill();
+    });
+    x.drawImage(base, 0, top); x.drawImage(fog, 0, top);
+    const [sx, sy] = at(START.lat, START.lng); x.fillStyle = this.INK; x.strokeStyle = "#fff"; x.lineWidth = 5; x.beginPath(); x.arc(sx, sy + top, 14, 0, 7); x.fill(); x.stroke();
+    stops.forEach((p, i) => { const [a, b] = at(p.lat, p.lng); this.dot(x, a, b + top, i + 1, 30); });
+    if (got) { x.font = "500 22px 'IBM Plex Sans KR', sans-serif"; const s = "© OpenStreetMap contributors", w = x.measureText(s).width; x.fillStyle = "rgba(255,255,255,.88)"; x.fillRect(W - w - 24, top + height - 36, w + 24, 36); x.fillStyle = this.INK; x.fillText(s, W - w - 12, top + height - 11); }
+  },
+  tile(z, i, j) {
+    return new Promise((ok) => {
+      const img = new Image(); img.crossOrigin = "anonymous"; img.referrerPolicy = "strict-origin-when-cross-origin";
+      const late = setTimeout(() => ok(null), 4000); img.onload = () => { clearTimeout(late); ok(img); }; img.onerror = () => { clearTimeout(late); ok(null); };
+      img.src = "https://tile.openstreetmap.org/" + z + "/" + i + "/" + j + ".png";
+    });
   },
   dot(x, a, b, n, r) {
     x.fillStyle = this.CORAL; x.beginPath(); x.arc(a, b, r, 0, 7); x.fill();
