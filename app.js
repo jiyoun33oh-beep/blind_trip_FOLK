@@ -133,11 +133,11 @@ const screens = {
     ${s.city ? Prep.checks(s.c, r, s.prep || []) : ""}
     <div class="dock"><button class="main stick" data-do="${!s.city ? "openCity" : demo ? "ride" : "inCity"}">${!s.city ? icon("eye") + "도시 열어보기" : demo ? icon("train") + "시연: " + city.station.name + "으로 이동" : icon("pin") + city.station.name + "에 도착했어요"}</button></div>`
     : needInn() ? `<section class="next${rise}"><h2>첫째 날의 마지막</h2><p class="clue">${esc(s.c.innName || innOf(city).name + " 근처 숙소")}에서 하룻밤</p>
-      <div class="way"><i id="needle">${icon("needle")}</i><b id="compass"></b></div>
+      <div class="way"><i id="needle">${icon("needle")}</i><b id="compass"></b></div>${Guide.box(innOf(city))}
       <div class="tags"><span>${icon("home")}${innKind(s.c)}</span><span>${icon("wallet")}${s.c.real && s.c.real.lodging !== undefined ? "" : "약 "}${won(costs(s.c, city).lodging)}</span></div><p>${s.c.innName ? "화살표는 " + innOf(city).name + " 쪽을 가리켜요. 자세한 길은 숙소 주소로 확인하세요." : "숙소가 모인 동네를 알려드려요."} 내일은 여기에서 출발해요.</p></section>
     <div class="dock"><button class="main stick" data-do="${demo ? "walk" : "sleep"}">${icon(demo ? "walk" : "home")}${demo ? "시연: 숙소까지 이동" : "숙소에 도착했어요"}</button></div>`
     : next ? `<section class="next${rise}"><h2>안개 너머 ${p ? "다음" : "첫"} 장소</h2><p class="clue">${esc(next.hint)}</p>
-      <div class="way"><i id="needle">${icon("needle")}</i><b id="compass"></b></div>
+      <div class="way"><i id="needle">${icon("needle")}</i><b id="compass"></b></div>${Guide.box(next)}
       <div class="tags"><span>${icon(next.indoor ? "home" : "sun")}${next.indoor ? "실내" : "야외"}</span><span>${icon("wallet")}${next.cost ? next.cost.toLocaleString() + "원 안팎" : "무료"}</span></div></section>
     <section class="talk"><h2>${icon("chat")}상황이 바뀌었나요?</h2>
       ${ui.asked ? `<div class="bubble mine">${esc(ui.asked)}</div>` : ""}
@@ -200,6 +200,7 @@ function hud() {
   if (q("rate")) q("rate").textContent = World.rate().toFixed(1) + "%";
   if (q("compass") && next) { const t = World.status || (World.pos ? World.compass(next) + "." + (s.mode === "gps" && !needInn() && tooClose() ? " 도착하면 아래 버튼을 눌러주세요." : "") : ""); if (q("compass").textContent !== t) q("compass").textContent = t;
     q("needle").hidden = !World.pos || !!World.status; if (World.pos) q("needle").firstChild.style.transform = "rotate(" + World.bearing(next).toFixed(0) + "deg)"; }
+  Guide.update();
   const z = ZONES.find((x) => x.id === ui.zone && World.zones[x.id] === "open"), box = q("zone");
   if (box && box.dataset.id !== (z ? z.id : "")) { box.dataset.id = z ? z.id : ""; box.innerHTML = z ? `<p><b>새 구역을 열었어요</b> ${z.mission}</p><button class="chip" data-do="zoneDone">해냈어요</button>` : ""; }
 }

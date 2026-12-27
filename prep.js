@@ -55,3 +55,105 @@ document.addEventListener("input", (e) => {
   if (e.target.dataset.cost) Prep.type(e.target); else if (e.target.id === "inn-name") s.c.innName = e.target.value; else return;
   save();
 });
+
+// 가는 방법: 걷기, 버스, 택시. 목적지 이름은 끝까지 숨김
+const Guide = {
+  way: "", key: "", road: null, asked: 0, // 고른 방법, 안내 중인 곳, 받은 길, 마지막으로 길을 물은 시각
+  WALK: 1600, GATE: 150, // 이보다 가까우면 걷기 추천(m), 목적지에서 이만큼 앞을 "안개 입구"로 씀(m)
+  secret: () => !needInn(), // 숙소는 비밀이 아님
+  here: () => World.pos || lastSpot(),
+  far(to) { return distance(this.here(), to) * 1.3; }, // 길 따라 가는 거리 어림값(m)
+  // 새 목적지면 처음부터 다시
+  sync(to) {
+    const key = [to.lat, to.lng, s.at, !!s.slept].join();
+    if (key !== this.key) { this.key = key; this.road = null; this.asked = 0; this.way = this.far(to) <= this.WALK ? "걷기" : "버스"; }
+  },
+  // 목적지보다 조금 앞의 길 위. 지도 앱에 이 점을 넘겨서 목적지를 숨김
+  gate(to) {
+    if (!this.secret()) return to;
+    let left = this.GATE; const road = this.road && this.road.length > 2 ? this.road : [this.here(), to];
+    for (let i = road.length - 1; i > 0; i--) {
+      const a = road[i], b = road[i - 1], d = distance(a, b);
+      if (d >= left) return { lat: a.lat + (b.lat - a.lat) * left / d, lng: a.lng + (b.lng - a.lng) * left / d };
+      left -= d;
+    }
+    return road[0];
+  },
+  bus(to) {
+    const a = this.here(), b = this.gate(to), at = (n, p) => encodeURIComponent(n) + "," + p.lat.toFixed(5) + "," + p.lng.toFixed(5);
+    return "https://map.kakao.com/link/by/traffic/" + at("지금 있는 곳", a) + "/" + at(this.secret() ? "안개 입구" : "숙소 근처", b);
+  },
+  // 서울 중형택시 낮 요금(1.6km까지 4,800원, 131m마다 100원)으로 어림. 다른 도시는 조금 다를 수 있음
+  taxi(to) { const m = this.far(to); return { min: Math.max(3, Math.round(4 + m / 400)), won: Math.round((4800 + Math.max(0, m - 1600) / 131 * 100) / 100) * 100 }; },
+
+  box(to) {
+    this.sync(to); this.load(to);
+    const m = this.far(to), t = this.taxi(to), best = m <= this.WALK ? "걷기" : "버스", info = { "걷기": "약 " + Math.max(1, Math.round(m / 70)) + "분", "버스": "카카오맵", "택시": "약 " + t.min + "분" };
+    return `<div style="display:grid;gap:12px"><div class="picks three" role="group" aria-label="가는 방법">${Object.keys(info).map((w) => `<button class="pick" aria-pressed="${this.way === w}" data-do="way" data-value="${w}"><span>${w}${w === best ? " 추천" : ""}<small>${info[w]}</small></span></button>`).join("")}</div>
+      ${this.way === "걷기" ? `<p id="turn" aria-live="polite" style="font-weight:700">${this.turn(to)}</p>`
+      : this.way === "버스" ? `<a class="chip" id="bus" style="display:flex;align-items:center;justify-content:center;color:inherit;text-decoration:none" href="${esc(this.bus(to))}" target="_blank" rel="noopener">버스 번호와 정류장 보기</a><small>${this.secret() ? "목적지 대신 조금 앞의 '안개 입구'까지만 알려줘요. 거기부터는 앱의 화살표를 따라오세요." : "숙소가 모인 동네까지 안내해요."}</small>`
+      : `<button class="chip" data-do="driver" style="width:100%">${icon("lock")}기사님께 보여주기</button><small>약 ${won(t.won)}, 어림값이에요. ${this.secret() ? "화면을 보지 말고 기사님께 건네주세요. 이름은 기사님만 봐요." : "기사님께 숙소 위치를 보여주세요."}</small>`}</div>`;
+  },
+  // 길을 받아 두기. 못 받으면 화살표만 씀
+  load(to) {
+    if (this.road || World.walking || performance.now() - this.asked < 20000 && this.asked) return;
+    this.asked = performance.now(); const key = this.key, from = { lat: this.here().lat, lng: this.here().lng };
+    World.path(from, to).then((road) => { if (key !== this.key) return; this.road = road.length > 2 ? road : []; this.update(); });
+  },
+  // 받은 길에서 지금 위치와 가장 가까운 점. i: 그 점이 있는 구간의 시작 번호
+  onRoad() {
+    const pos = this.here(), k = Math.cos(pos.lat * RAD); let best = { i: 0, at: pos, near: Infinity };
+    this.road.forEach((b, j) => {
+      if (!j) return; const a = this.road[j - 1], x = (b.lng - a.lng) * k, y = b.lat - a.lat, size = x * x + y * y;
+      const f = size ? Math.max(0, Math.min(1, ((pos.lng - a.lng) * k * x + (pos.lat - a.lat) * y) / size)) : 0;
+      const at = { lat: a.lat + y * f, lng: a.lng + (b.lng - a.lng) * f }, near = distance(at, pos);
+      if (near < best.near) best = { i: j - 1, at, near };
+    });
+    return best;
+  },
+  // 가장 가까운 길 위의 점에서 다음에 꺾는 곳까지
+  turn(to) {
+    if (!this.road) return "길을 찾고 있어요.";
+    if (!this.road.length) return "길 안내를 받지 못했어요. 화살표 방향으로 걸어주세요.";
+    const { i, at, near } = this.onRoad(), road = [...this.road.slice(0, i + 1), at, ...this.road.slice(i + 1)];
+    if (near > 80) return "안내하던 길에서 벗어났어요. 화살표를 보고 걸어주세요.";
+    const angle = (a, b) => Math.atan2((b.lng - a.lng) * Math.cos(a.lat * RAD), b.lat - a.lat) / RAD;
+    // 20m 앞뒤 방향을 비교해서 짧게 휘는 길은 꺾는 것으로 보지 않음
+    const step = (k, way) => { let d = 0, j = k; while (road[j + way] && d < 20) { d += distance(road[j], road[j + way]); j += way; } return road[j]; };
+    const long = (m) => (m < 1000 ? Math.round(m / 10) * 10 + "m" : (m / 1000).toFixed(1) + "km");
+    let gone = 0;
+    for (let k = i + 2; k < road.length - 1; k++) {
+      gone += distance(road[k - 1], road[k]);
+      const turn = ((angle(road[k], step(k, 1)) - angle(step(k, -1), road[k]) + 540) % 360) - 180;
+      if (Math.abs(turn) > 45 && gone > 12) return (gone < 30 ? "곧 " : "약 " + long(gone) + " 간 뒤 ") + (turn > 0 ? "오른쪽" : "왼쪽") + "으로 꺾으세요.";
+    }
+    const left = road.slice(i + 2).reduce((d, p, k) => d + distance(road[i + 1 + k], p), 0);
+    return left < 60 ? "거의 다 왔어요. 주변을 둘러보세요." : "약 " + long(left) + " 쭉 가면 돼요.";
+  },
+  // 위치가 바뀔 때마다 글자와 주소만 바꿈
+  update() {
+    if (s.screen !== "trip" || s.city !== 2) return; const to = goal(); if (!to) return;
+    this.sync(to);
+    if (this.road && this.road.length > 2 && !World.walking && this.onRoad().near > 80) this.road = null; // 길을 벗어나면 다시 물음
+    this.load(to);
+    const t = document.getElementById("turn"), b = document.getElementById("bus"), say = t && this.turn(to);
+    if (t && t.textContent !== say) t.textContent = say;
+    if (b) b.href = this.bus(to);
+  },
+  // 기사님에게만 보여주는 화면. 10초 뒤 저절로 닫힘
+  driver() {
+    const to = goal(); if (!to) return; const secret = this.secret(), name = secret ? to.name : s.c.innName || to.name + " 근처";
+    const full = name.startsWith(region().name) ? name : region().name + " " + name, d = document.createElement("dialog"); d.setAttribute("aria-label", "기사님께 보여주기");
+    d.style.cssText = "width:min(430px,94vw);margin:auto;border:0;border-radius:20px;padding:28px 24px;background:var(--paper,#F4F0E6);color:#101010";
+    const show = () => {
+      d.innerHTML = `<div style="display:grid;gap:14px"><p>기사님, 여기로 가주세요.</p><h1 style="font-size:34px;line-height:1.25">${esc(full)}</h1>${secret ? "<p><b>손님은 목적지를 모르는 여행 중이에요. 이름은 말하지 말아 주세요!</b></p>" : ""}<a href="https://map.kakao.com/link/map/${encodeURIComponent(full)},${to.lat},${to.lng}" target="_blank" rel="noopener" style="color:inherit">지도에서 위치 보기</a><button class="main" type="button">닫기</button></div>`;
+      d.querySelector("button").onclick = () => d.close(); if (secret) setTimeout(() => { if (d.open) d.close(); }, 10000);
+    };
+    if (secret) {
+      d.innerHTML = `<div style="display:grid;gap:14px"><h1 style="font-size:28px;line-height:1.3">잠깐, 여기부터는<br>보지 마세요</h1><p>휴대폰을 기사님께 건넨 다음 눌러달라고 해주세요. 목적지는 10초 뒤에 다시 숨겨져요.</p><button class="main" type="button">기사님이 눌러주세요</button><button class="link center" type="button" style="color:inherit">취소</button></div>`;
+      const [ok, no] = d.querySelectorAll("button"); ok.onclick = show; no.onclick = () => d.close();
+    } else show();
+    d.onclose = () => d.remove(); document.body.append(d); d.showModal();
+  }
+};
+Object.assign(Prep.actions, { way: (v) => { Guide.way = v; render(); }, driver: () => Guide.driver() });
