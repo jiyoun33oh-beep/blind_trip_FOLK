@@ -8,12 +8,12 @@ const areaOf = (region) => {
   return { south: Math.min(...a) - .005, north: Math.max(...a) + .005, west: Math.min(...b) - .006, east: Math.max(...b) + .006 };
 };
 const World = {
-  born: [], found: 0, foundAt: 0, frame: 0, // 안개가 걷히는 효과와 새 장소 표시에 쓰는 시각
+  extra: [], born: [], found: 0, foundAt: 0, frame: 0, // 안개가 걷히는 효과와 새 장소 표시에 쓰는 시각
   region: REGIONS[0], mode: "gps", pos: null, points: [], zones: {}, walking: false, status: "", watch: null, timer: null, map: null, el: null, onMove: null, onZone: null,
 
   key() { return "blind-trip-fog-" + this.mode; }, // 시연 기록과 실제 기록을 따로 저장
   load(mode) {
-    this.mode = mode; this.points = []; this.born = []; this.zones = {}; this.pos = null; this.status = "";
+    this.mode = mode; this.points = []; this.born = []; this.zones = {}; this.pos = null; this.status = ""; this.gps = "off"; this.time = 0; this.odd = null;
     try { const d = JSON.parse(localStorage.getItem(this.key())); if (d) { this.points = d.points || []; this.zones = d.zones || {}; } } catch (e) {}
     this.rateCache = null; this.draw();
   },
@@ -44,19 +44,60 @@ const World = {
     if (this.map && !this.view) this.map.setView([p.lat, p.lng], this.map.getZoom(), { animate: false });
     this.draw(); if (this.onMove) this.onMove();
   },
+  // gps: "off" 꺼짐, "finding" 찾는 중, "ok" 정상, "weak" 정확도 낮음, "denied" 권한 거부, "lost" 신호 없음, "none" 쓸 수 없는 브라우저
+  gps: "off", acc: 0, time: 0, odd: null, first: true, turn: 0, // acc: 오차(m), time: 마지막으로 제대로 받은 시각, turn: 멈춘 뒤에 온 위치를 버리는 번호
+  say(gps, acc) {
+    const hand = " 도착하면 아래 버튼을 눌러 직접 기록할 수 있어요.";
+    this.gps = gps;
+    this.status = {
+      finding: "내 위치를 찾고 있어요.", weak: "위치 정확도가 낮아요(오차 약 " + (acc < 1000 ? Math.round(acc / 10) * 10 + "m" : Math.round(acc / 1000) + "km") + "). 하늘이 보이는 곳으로 나가면 좋아져요.",
+      denied: "위치 권한이 꺼져 있어요. 브라우저 설정에서 위치를 허용한 뒤 다시 찾아주세요." + hand, lost: "위치 신호를 받지 못했어요. 잠시 뒤 다시 찾아주세요." + hand, none: "이 브라우저에서는 위치를 쓸 수 없어요." + hand
+    }[gps] || "";
+    if (this.onMove) this.onMove();
+  },
+  // 받은 위치 하나를 검사해서 씀. sure: 사용자가 버튼을 눌러 새로 확인한 위치
+  accept(g, sure) {
+    const { latitude: lat, longitude: lng, accuracy } = g.coords, p = { lat, lng }, now = Date.now();
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (accuracy > 100) { if (sure || this.gps !== "ok" || now - this.time > 15000) this.say("weak", accuracy); return; } // 잠깐 흐려진 것은 무시
+    // 새로 찾기 시작한 뒤 첫 위치는 그대로 쓰고, 갑자기 멀리 튄 위치는 한 번 더 같은 곳이 나와야 믿음 (KTX보다 빠른 이동)
+    const gap = this.pos ? distance(this.pos, p) : 0;
+    if (!sure && !this.first && gap > 500 && gap / Math.max(1, (now - this.time) / 1000) > 120 && !(this.odd && distance(this.odd, p) < 500)) { this.odd = p; return; }
+    this.first = false; this.odd = null; this.acc = accuracy || 0; this.time = now; this.gps = "ok"; this.status = "";
+    this.visit(p); this.save();
+  },
+  fail(e, sure) {
+    if (e.code !== 1 && !sure && this.gps === "ok" && Date.now() - this.time < 60000) return; // 방금까지 잘 됐으면 잠깐 끊긴 것으로 봄
+    this.say(e.code === 1 ? "denied" : "lost");
+  },
   startGps() {
     this.stop();
-    if (!navigator.geolocation) { this.status = "이 브라우저에서는 위치를 쓸 수 없어요."; return; }
-    this.status = "내 위치를 찾고 있어요.";
-    this.watch = navigator.geolocation.watchPosition((g) => {
-      if (g.coords.accuracy > 100) { this.status = "위치가 아직 정확하지 않아요. 실외로 나가면 좋아져요."; if (this.onMove) this.onMove(); return; }
-      this.status = ""; this.visit({ lat: g.coords.latitude, lng: g.coords.longitude }); this.save();
-    }, (e) => {
-      this.status = e.code === 1 ? "위치 권한이 꺼져 있어요. 도착 버튼으로 계속할 수 있어요." : "위치를 찾지 못했어요. 도착 버튼으로 계속할 수 있어요.";
-      if (this.onMove) this.onMove();
-    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    if (!navigator.geolocation) return this.say("none");
+    const turn = this.turn; this.first = true; this.say("finding");
+    this.watch = navigator.geolocation.watchPosition((g) => { if (turn === this.turn) this.accept(g); }, (e) => { if (turn === this.turn) this.fail(e); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
   },
-  stop() { if (this.watch !== null) navigator.geolocation.clearWatch(this.watch); this.watch = null; clearInterval(this.timer); this.walking = false; },
+  // 도착 버튼을 눌렀을 때: 최근 위치가 없으면 새로 확인. 길어도 12초 뒤에는 끝남
+  async refresh() {
+    if (!navigator.geolocation || (this.gps === "ok" && !this.odd && Date.now() - this.time < 30000)) return;
+    const turn = this.turn;
+    const done = await new Promise((ok) => {
+      setTimeout(() => ok(false), 12000);
+      navigator.geolocation.getCurrentPosition((g) => { if (turn === this.turn) this.accept(g, true); ok(true); }, (e) => { if (turn === this.turn) this.fail(e, true); ok(true); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 });
+    });
+    if (!done && turn === this.turn) this.fail({ code: 3 }, true);
+  },
+  stop() { if (this.watch !== null) navigator.geolocation.clearWatch(this.watch); this.watch = null; this.turn++; this.odd = null; this.gps = "off"; this.status = ""; clearInterval(this.timer); this.walking = false; },
+  // 시연 이동에 쓰는 시계. paused()가 true인 동안에는 그 자리에서 기다림
+  paused: () => false,
+  play(ms, step, done) {
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches; let spent = 0, last = performance.now();
+    this.timer = setInterval(() => {
+      const now = performance.now(), wait = this.paused(); if (!wait) spent += now - last; last = now;
+      if (wait) return;
+      const t = calm ? 1 : Math.min(1, spent / ms); step(t);
+      if (t >= 1) { clearInterval(this.timer); this.walking = false; done(); }
+    }, 40);
+  },
   // 실제 보행 경로. 한 번 받은 길은 기억해 두고, 못 받으면 직선으로 대신함
   roads: {},
   path(from, to) {
@@ -87,31 +128,25 @@ const World = {
   // 시연 모드: 도시까지 약 3.5초 동안 이동. 걸은 것이 아니므로 개척률에는 넣지 않음
   ride(from, to, done) {
     if (this.walking) return;
-    this.walking = true; const began = performance.now(), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    this.timer = setInterval(() => {
-      const t = calm ? 1 : Math.min(1, (performance.now() - began) / 3500);
+    this.walking = true;
+    this.play(3500, (t) => {
       this.pos = { lat: from.lat + (to.lat - from.lat) * t, lng: from.lng + (to.lng - from.lng) * t };
       this.extra.push([this.pos.lat, this.pos.lng]); this.draw();
-      if (t >= 1) { clearInterval(this.timer); this.walking = false; done(); }
-    }, 40);
+    }, done);
   },
   // 시연 모드: 실제 길을 따라 약 5초 동안 걸어가는 것처럼 위치를 옮김
   async walkTo(to, done) {
     if (this.walking) return;
-    this.walking = true;
+    this.walking = true; const turn = this.turn;
     const road = await this.path(this.pos || this.region.station, to), spots = [];
-    if (!this.walking) return; // 길을 받는 동안 여행을 그만둔 경우
+    if (!this.walking || turn !== this.turn) return; // 길을 받는 동안 여행을 그만둔 경우
     road.forEach((p, i) => {
       if (!i) return;
       const q = road[i - 1], n = Math.max(1, Math.ceil(distance(q, p) / 30));
       for (let k = 1; k <= n; k++) spots.push({ lat: q.lat + (p.lat - q.lat) * k / n, lng: q.lng + (p.lng - q.lng) * k / n });
     });
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches, began = performance.now(); let i = 0;
-    this.timer = setInterval(() => {
-      const goal = calm ? spots.length : Math.min(spots.length, Math.ceil((performance.now() - began) / 5000 * spots.length));
-      while (i < goal) this.visit(spots[i++]);
-      if (i >= spots.length) { clearInterval(this.timer); this.walking = false; this.save(); done(); }
-    }, 40);
+    let i = 0;
+    this.play(5000, (t) => { const goal = Math.ceil(t * spots.length); while (i < goal) this.visit(spots[i++]); }, () => { this.save(); done(); });
   },
   // 북쪽을 0도로 한 방향(시계 방향). 화살표를 돌리는 데 씀
   bearing(to) { return (Math.atan2((to.lng - this.pos.lng) * Math.cos(to.lat * RAD), to.lat - this.pos.lat) / RAD + 360) % 360; },
@@ -131,25 +166,46 @@ const World = {
   // clear: 걷지 않았지만 안개를 걷어 보여줄 곳
   // flags: 깃발을 꽂을 곳. count가 있으면 숫자도 씀
   mount(slot, stops, view, clear, flags) {
+    this.extra = (clear || []).map((p) => [p.lat, p.lng]);
+    if (typeof L === "undefined") { slot.appendChild(this.note()); return this.mapFail(true); } // 지도 프로그램을 못 받아도 여행은 계속
     if (!this.map) {
       this.el = document.createElement("div"); this.el.className = "world"; slot.appendChild(this.el);
       this.map = L.map(this.el, { zoomControl: false, attributionControl: true, minZoom: 5, zoomSnap: .25, maxZoom: 18 }).setView([START.lat, START.lng], 15);
       this.map.attributionControl.setPrefix(false);
       // 파일을 더블클릭해 열면(file://) 지도 서버가 거절하므로 간단한 배경만 사용
-      if (location.protocol.startsWith("http")) L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> | <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">OSRM</a>', referrerPolicy: "strict-origin-when-cross-origin" }).on("tileload", () => { if (!this.tiles) { this.tiles = true; this.draw(); } }).addTo(this.map);
+      if (location.protocol.startsWith("http")) this.layer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> | <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">OSRM</a>', referrerPolicy: "strict-origin-when-cross-origin" })
+        .on("loading", () => { this.good = 0; clearTimeout(this.late); this.late = setTimeout(() => { if (!this.good) this.mapFail(true); }, 12000); })
+        .on("tileload", () => { this.good++; this.mapFail(false); if (!this.tiles) { this.tiles = true; this.draw(); } })
+        .on("tileerror", () => { if (!this.good) this.mapFail(true); }).on("load", () => clearTimeout(this.late));
+      if (this.layer) this.layer.addTo(this.map);
+      this.el.appendChild(this.note());
       this.fog = document.createElement("canvas"); this.fog.className = "fog"; this.el.appendChild(this.fog);
       this.marks = L.layerGroup().addTo(this.map);
       this.map.on("move zoom viewreset resize", () => this.draw());
     } else slot.appendChild(this.el);
     this.map.invalidateSize({ animate: false });
     if (stops.length > this.found && !view) this.foundAt = performance.now(); this.found = stops.length;
-    this.stops = stops; this.view = view; this.flags = flags || []; this.extra = (clear || []).map((p) => [p.lat, p.lng]);
+    this.stops = stops; this.view = view; this.flags = flags || [];
     const A = areaOf(this.region), home = this.region.station;
     if (view === "nation") this.map.fitBounds(KOREA, { paddingTopLeft: [0, innerWidth < 900 ? 48 : 0], paddingBottomRight: [0, innerWidth < 900 ? 20 : 0], animate: false });
     else if (view === "area") this.map.fitBounds([[A.south, A.west], [A.north, A.east]], { animate: false });
     else if (view === "stops" && stops.length) this.map.fitBounds([[home.lat, home.lng], ...stops.map((p) => [p.lat, p.lng])], { paddingTopLeft: [40, 64], paddingBottomRight: [40, innerWidth < 900 ? 64 : 40], animate: false });
     else { const p = this.pos || stops[stops.length - 1] || home; this.map.setView([p.lat, p.lng], 15, { animate: false }); }
     this.draw();
+  },
+  // 지도를 못 불러왔을 때의 안내와 다시 시도 버튼. 지도와 함께 화면을 옮겨 다님
+  good: 0,
+  note() {
+    if (!this.box) { this.box = document.createElement("div"); this.box.className = "maperr"; this.box.hidden = true; this.box.setAttribute("role", "status"); this.box.innerHTML = `<span>지도를 불러오지 못했어요. 여행은 계속할 수 있어요.</span><button class="link" data-do="mapRetry">다시 시도</button>`; }
+    return this.box;
+  },
+  mapFail(on) { this.note().hidden = !on; },
+  // ready: 지도 프로그램을 새로 받은 뒤 화면을 다시 그리는 함수
+  retryMap(ready) {
+    this.mapFail(false);
+    if (this.layer) { this.layer.redraw(); return; }
+    const code = document.createElement("script"); code.src = "leaflet.js?again=" + Date.now();
+    code.onload = ready; code.onerror = () => { code.remove(); this.mapFail(true); }; document.head.append(code);
   },
   draw() {
     if (!this.map || !this.el.isConnected) return;
