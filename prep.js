@@ -111,7 +111,9 @@ const Guide = {
   taxi(to) { const m = this.far(to); return { min: Math.max(3, Math.round(4 + m / 400)), won: Math.round((4800 + Math.max(0, m - 1600) / 131 * 100) / 100) * 100 }; },
 
   box(to) {
-    this.sync(to); this.load(to);
+    this.sync(to);
+    if (this.far(to) > 80000) return `<small>지금 위치에서 너무 멀어요. ${region().name}에 도착하면 걷기, 버스, 택시로 가는 방법을 알려드려요.</small>`;
+    this.load(to);
     const m = this.far(to), t = this.taxi(to), best = m <= this.WALK ? "걷기" : "버스", info = { "걷기": "약 " + Math.max(1, Math.round(m / 70)) + "분", "버스": "카카오맵", "택시": "약 " + t.min + "분" };
     return `<div style="display:grid;gap:12px"><div class="picks three" role="group" aria-label="가는 방법">${Object.keys(info).map((w) => `<button class="pick" aria-pressed="${this.way === w}" data-do="way" data-value="${w}"><span>${w}${w === best ? " 추천" : ""}<small>${info[w]}</small></span></button>`).join("")}</div>
       ${this.way === "걷기" ? `<p id="turn" aria-live="polite" style="font-weight:700">${this.turn(to)}</p>`
@@ -158,6 +160,7 @@ const Guide = {
   update() {
     if (s.screen !== "trip" || s.city !== 2) return; const to = goal(); if (!to) return;
     this.sync(to);
+    if (this.far(to) > 80000) return;
     if (this.road && this.road.length > 2 && !World.walking && this.onRoad().near > 80) this.road = null; // 길을 벗어나면 다시 물음
     this.load(to);
     const t = document.getElementById("turn"), b = document.getElementById("bus"), say = t && this.turn(to);
