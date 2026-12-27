@@ -53,7 +53,8 @@ const chips = (key, list, cls, sub) => `<div class="picks ${cls}">` + list.map((
 }).join("") + "</div>";
 const card = (name, title, body, note) => `<section class="card"><h2>${icon(name)}${title}${note ? `<em>${note}</em>` : ""}</h2>${body}</section>`;
 const steps = (n) => `<div class="steps" role="img" aria-label="2단계 중 ${n}단계"><i class="on"></i><i class="${n > 1 ? "on" : ""}"></i><b>${n}<span>/2</span></b></div>`;
-const logo = `<div class="logo"><b>BLIND</b> TRIP</div>`;
+const logo = `<div class="logo">모르<b>GO<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 9.5l7-7M4 2.5h5.5V8"/></svg></b></div>`;
+const SLOGAN = "모르고 떠나, 우연을 만나다.";
 const fact = (name, title, value, cls = "") => `<div class="${cls}"><dt>${icon(name)}${title}</dt><dd>${value}</dd></div>`;
 
 const RESUME = `<button class="main" data-do="pause">${icon("play")}여행 이어하기</button>`;
@@ -62,7 +63,8 @@ const QUIT = `<div class="veil"><section role="dialog" aria-modal="true" aria-la
       <p>지금까지 방문한 곳과 걸은 길, 해낸 미션은 내 지도에 남아요. 남은 장소는 비밀로 남고, 이 티켓은 다시 이어갈 수 없어요.</p>
       <button class="main" data-do="quitClose">계속 여행하기</button><button class="chip warn" data-do="quit">여행 중단하기</button></section></div>`;
 const screens = {
-  home: () => Home.screen(), // 첫 화면 (팀원 2의 home.js)
+  // 첫 화면 (팀원 2의 home.js). 로고, 슬로건, 시작 버튼 문구만 새 이름에 맞춰 바꿔 끼움. home.js가 바뀌어 자리를 못 찾으면 원래 화면을 그대로 둠
+  home: () => Home.screen().replace(/<div class="logo">.*?<\/div>/, logo).replace("<h1>", `<p class="slogan">${SLOGAN}</p><h1>`).replace("모르는 도시로 떠나기</button>", "모르GO 떠나기</button>"),
   plan: () => `<main class="screen plan">
     <section class="stage cover">${coverArt()}<div class="cover-text">${logo}<div><h1>어디로 갈지는<br>묻지 않을게요</h1><p>계획하는 여행 말고, 발견하는 여행</p></div></div></section>
     <div class="panel">
@@ -126,7 +128,7 @@ const screens = {
 
   trip: () => { const r = route(), p = r[s.at], next = r[s.at + 1], demo = s.mode === "demo", city = region(), go = travel(s.c.from, city), rise = ui.moving ? " rise" : ""; return `<main class="screen trip">
     <section class="stage hero"><div class="slot${s.city < 2 ? " wide-map" : ""}"></div>
-      <div class="over top"><strong>${p ? "3곳 중 " + (s.at + 1) + "번째" : s.city === 2 ? "첫 장소로 가는 중" : s.city ? city.name + "행" : "모르는 도시로"}</strong><span><button class="link pill" data-do="go" data-value="ticket">${icon("ticket")}내 티켓</button><button class="sos" data-do="sos">${icon("alert")}긴급</button></span></div>
+      <div class="over top"><strong>${logo}${p ? "3곳 중 " + (s.at + 1) + "번째" : s.city === 2 ? "첫 장소로 가는 중" : s.city ? city.name + "행" : "모르는 도시로"}</strong><span><button class="link pill" data-do="go" data-value="ticket">${icon("ticket")}내 티켓</button><button class="sos" data-do="sos">${icon("alert")}긴급</button></span></div>
       <div class="hud"><div><small>방문한 곳</small><b>${s.at + 1}<span>/3</span></b><em aria-hidden="true">${r.map((_, i) => `<i class="${i <= s.at ? "on" : i === s.at + 1 && s.city === 2 ? "now" : ""}"></i>`).join("")}</em></div>
         ${s.city === 2 ? `<div><small>${city.name} 개척률</small><b class="rate" id="rate"></b></div>` : ""}</div></section>
     <div class="panel">
@@ -165,7 +167,7 @@ const screens = {
       <button class="main" data-do="checkClose">${ui.check.hand ? "아직이에요" : "계속 찾아가기"}</button>${ui.check.hand ? `<button class="chip" data-do="manual">${icon("check")}네, 도착했어요</button>` : ""}${s.mode === "gps" ? `<button class="chip" data-do="toDemo">${icon("play")}걷지 않고 시연으로 보기</button>` : ""}</section></div>` : ""}</main>`; },
 
   record: () => { const city = region(), opened = ZONES.filter((z) => z.region === city.id && World.zones[z.id]); return `<main class="screen clear">
-    <section class="stage"><div class="slot"></div></section>
+    <section class="stage"><div class="slot"></div><div class="over">${logo}</div></section>
     <div class="panel">
       <header><p class="date">${day()}의 여행</p><h1>모르는 채로<br>${city.obj} 열었어요</h1></header>
       <section class="stats"><div><b>${s.at + 1}<span>곳</span></b><small>방문한 장소</small></div><div><b class="rate" id="rate"></b><small>${city.name} 개척률</small></div><div><b>${opened.filter((z) => World.zones[z.id] === "done").length}<span>개</span></b><small>해낸 구역 미션</small></div></section>
