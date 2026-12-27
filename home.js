@@ -7,8 +7,35 @@ const Log = {
     const log = this.all(mode), old = log[id] || {}; log[id] = { date, note: note || (old.date === date ? "" : old.note) || "" };
     try { localStorage.setItem(this.key(mode), JSON.stringify(log)); } catch (e) {}
   },
-  clear(mode) { Photo.clear(mode); try { localStorage.removeItem(this.key(mode)); } catch (e) {} }
+  clear(mode) { Photo.clear(mode); Trail.clear(mode); try { localStorage.removeItem(this.key(mode)); } catch (e) {} }
 };
+// 시연은 시작할 때마다 안개를 새로 덮으므로, 첫 화면에 보여줄 "지금까지 걸은 길"은 따로 모아둠. 실제 여행의 길은 World에 계속 쌓여 있음
+const Trail = {
+  key: (mode) => "blind-trip-trail-" + mode, LIMIT: 8000,
+  spot: ([a, b]) => a.toFixed(4) + "," + b.toFixed(4), // 약 10m 단위로 같은 점은 하나만
+  all(mode) { try { return JSON.parse(localStorage.getItem(this.key(mode))) || []; } catch (e) { return []; } },
+  add(mode, points) {
+    if (mode !== "demo" || !points.length) return;
+    const old = this.all(mode), seen = new Set(old.map(this.spot)), more = points.filter((p) => { const k = this.spot(p); if (seen.has(k)) return false; seen.add(k); return true; });
+    if (more.length) try { localStorage.setItem(this.key(mode), JSON.stringify([...old, ...more].slice(-this.LIMIT))); } catch (e) {}
+  },
+  clear(mode) { try { localStorage.removeItem(this.key(mode)); } catch (e) {} },
+  // 이 기능이 생기기 전에 다녀온 곳: 저장돼 있던 보행 경로 중 들른 장소로 끝나는 길을 되살림
+  restore() {
+    if (localStorage.getItem(this.key("demo"))) return;
+    const log = Log.all("demo"), seen = PLACES.filter((p) => log[p.id]), ends = [...seen, ...REGIONS.map((r) => r.station), ...Object.values(INN_AT)], out = [];
+    const at = (lat, lng, list) => list.some((p) => distance(p, { lat, lng }) < 30);
+    Object.keys(localStorage).filter((k) => k.startsWith("blind-trip-road-")).forEach((k) => {
+      const [a, b, c, d] = k.slice(16).split(",").map(Number); if (!at(c, d, seen) || !at(a, b, ends)) return;
+      const road = JSON.parse(localStorage.getItem(k));
+      road.forEach((p, i) => { if (!i) return; const q = road[i - 1], n = Math.max(1, Math.ceil(distance(q, p) / 40)); for (let j = 1; j <= n; j++) out.push([+(q.lat + (p.lat - q.lat) * j / n).toFixed(5), +(q.lng + (p.lng - q.lng) * j / n).toFixed(5)]); });
+    });
+    this.add("demo", out);
+  }
+};
+try { Trail.restore(); } catch (e) {}
+const saveWorld = World.save;
+World.save = function () { saveWorld.call(this); Trail.add(this.mode, this.points); };
 const Home = {
   city: "", // 자세히 보는 도시. 비어 있으면 전국
   sure: false,
@@ -41,7 +68,9 @@ const Home = {
     World.hideMe = true; World.setRegion(city || REGIONS[0]);
     const flags = city ? seen.filter((p) => p.region === city.id).map((p) => ({ lat: p.lat, lng: p.lng }))
       : REGIONS.map((r) => ({ ...r.station, count: seen.filter((p) => p.region === r.id).length })).filter((f) => f.count);
-    World.mount(slot, [], city ? "area" : "nation", flags, flags);
+    // 역이 아니라 들른 장소와 걸은 길의 안개를 걷음
+    const near = (p) => !city || p.region === city.id, walked = Trail.all(this.mode).map(([lat, lng]) => ({ lat, lng }));
+    World.mount(slot, [], city ? "area" : "nation", [...seen.filter(near).map((p) => ({ lat: p.lat, lng: p.lng })), ...walked], flags);
   },
   actions: {
     homeCity: (v) => { Home.city = v; Home.sure = false; render(); },
