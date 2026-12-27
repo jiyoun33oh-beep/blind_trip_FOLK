@@ -8,16 +8,17 @@ const areaOf = (region) => {
   return { south: Math.min(...a) - .005, north: Math.max(...a) + .005, west: Math.min(...b) - .006, east: Math.max(...b) + .006 };
 };
 const World = {
+  born: [], found: 0, foundAt: 0, frame: 0, // 안개가 걷히는 효과와 새 장소 표시에 쓰는 시각
   region: REGIONS[0], mode: "gps", pos: null, points: [], zones: {}, walking: false, status: "", watch: null, timer: null, map: null, el: null, onMove: null, onZone: null,
 
   key() { return "blind-trip-fog-" + this.mode; }, // 시연 기록과 실제 기록을 따로 저장
   load(mode) {
-    this.mode = mode; this.points = []; this.zones = {}; this.pos = null; this.status = "";
+    this.mode = mode; this.points = []; this.born = []; this.zones = {}; this.pos = null; this.status = "";
     try { const d = JSON.parse(localStorage.getItem(this.key())); if (d) { this.points = d.points || []; this.zones = d.zones || {}; } } catch (e) {}
     this.rateCache = null; this.draw();
   },
   save() { try { localStorage.setItem(this.key(), JSON.stringify({ points: this.points, zones: this.zones })); } catch (e) {} },
-  clear() { this.points = []; this.zones = {}; this.rateCache = null; this.save(); this.draw(); },
+  clear() { this.points = []; this.born = []; this.zones = {}; this.rateCache = null; this.save(); this.draw(); },
 
   setRegion(region) { this.region = region; this.rateCache = null; },
   // 도시를 100m 칸으로 나눠, 안개가 걷힌 칸의 비율(%)
@@ -37,10 +38,10 @@ const World = {
     const gap = last ? distance(last, p) : 0, steps = gap < 200 ? Math.max(1, Math.ceil(gap / 40)) : 1;
     for (let i = 1; i <= steps; i++) {
       const q = steps === 1 ? p : { lat: last.lat + (p.lat - last.lat) * i / steps, lng: last.lng + (p.lng - last.lng) * i / steps };
-      if (!this.points.some(([a, b]) => distance({ lat: a, lng: b }, q) < 35)) { this.points.push([+q.lat.toFixed(5), +q.lng.toFixed(5)]); this.rateCache = null; }
+      if (!this.points.some(([a, b]) => distance({ lat: a, lng: b }, q) < 35)) { this.points.push([+q.lat.toFixed(5), +q.lng.toFixed(5)]); this.born[this.points.length - 1] = performance.now(); this.rateCache = null; }
     }
     ZONES.forEach((z) => { if (!this.zones[z.id] && distance(z, p) < ZONE_RADIUS) { this.zones[z.id] = "open"; if (this.onZone) this.onZone(z); } });
-    if (this.map) this.map.setView([p.lat, p.lng], this.map.getZoom(), { animate: false });
+    if (this.map && !this.view) this.map.setView([p.lat, p.lng], this.map.getZoom(), { animate: false });
     this.draw(); if (this.onMove) this.onMove();
   },
   startGps() {
@@ -112,6 +113,8 @@ const World = {
       if (i >= spots.length) { clearInterval(this.timer); this.walking = false; this.save(); done(); }
     }, 40);
   },
+  // 북쪽을 0도로 한 방향(시계 방향). 화살표를 돌리는 데 씀
+  bearing(to) { return (Math.atan2((to.lng - this.pos.lng) * Math.cos(to.lat * RAD), to.lat - this.pos.lat) / RAD + 360) % 360; },
   // 목적지 이름 대신 방향과 거리만 알려줌
   compass(to) {
     if (!this.pos) return "";
@@ -139,12 +142,12 @@ const World = {
       this.map.on("move zoom viewreset resize", () => this.draw());
     } else slot.appendChild(this.el);
     this.map.invalidateSize({ animate: false });
-    this.nation = view === "nation"; // 전국에서는 땅 모양이 비치게 안개를 옅게
-    this.stops = stops; this.flags = flags || []; this.extra = (clear || []).map((p) => [p.lat, p.lng]);
+    if (stops.length > this.found && !view) this.foundAt = performance.now(); this.found = stops.length;
+    this.stops = stops; this.view = view; this.flags = flags || []; this.extra = (clear || []).map((p) => [p.lat, p.lng]);
     const A = areaOf(this.region), home = this.region.station;
-    if (view === "nation") this.map.fitBounds(KOREA, { animate: false });
+    if (view === "nation") this.map.fitBounds(KOREA, { paddingTopLeft: [0, innerWidth < 900 ? 48 : 0], paddingBottomRight: [0, innerWidth < 900 ? 20 : 0], animate: false });
     else if (view === "area") this.map.fitBounds([[A.south, A.west], [A.north, A.east]], { animate: false });
-    else if (view === "stops" && stops.length) this.map.fitBounds([[home.lat, home.lng], ...stops.map((p) => [p.lat, p.lng])], { padding: [36, 36], animate: false });
+    else if (view === "stops" && stops.length) this.map.fitBounds([[home.lat, home.lng], ...stops.map((p) => [p.lat, p.lng])], { paddingTopLeft: [40, 64], paddingBottomRight: [40, innerWidth < 900 ? 64 : 40], animate: false });
     else { const p = this.pos || stops[stops.length - 1] || home; this.map.setView([p.lat, p.lng], 15, { animate: false }); }
     this.draw();
   },
@@ -153,12 +156,17 @@ const World = {
     const size = this.map.getSize(), k = Math.min(2, devicePixelRatio || 1), c = this.fog, x = c.getContext("2d");
     if (c.width !== size.x * k || c.height !== size.y * k) { c.width = size.x * k; c.height = size.y * k; }
     x.setTransform(k, 0, 0, k, 0, 0); x.clearRect(0, 0, size.x, size.y);
-    x.fillStyle = this.nation ? "rgba(24,52,74,.78)" : "rgba(24,52,74,.95)"; x.fillRect(0, 0, size.x, size.y);
+    // 전국 지도는 윤곽이 보이게 안개를 조금 옅게
+    x.fillStyle = this.view === "nation" ? "rgba(15,34,51,.8)" : "rgba(15,34,51,.9)"; x.fillRect(0, 0, size.x, size.y);
     x.globalCompositeOperation = "destination-out";
     const px = (lat, lng) => this.map.latLngToContainerPoint([lat, lng]);
     const mid = this.map.getCenter(), r = Math.abs(px(mid.lat + CLEAR / 111195, mid.lng).y - px(mid.lat, mid.lng).y) * 1.35 < 26 ? 26 : Math.abs(px(mid.lat + CLEAR / 111195, mid.lng).y - px(mid.lat, mid.lng).y) * 1.35; // 멀리서 봐도 길이 보이게
-    this.points.concat(this.extra || []).forEach(([a, b]) => {
-      const p = px(a, b); if (p.x < -r || p.y < -r || p.x > size.x + r || p.y > size.y + r) return;
+    // 새로 걷힌 곳은 0.7초 동안 번지듯 열림
+    const now = performance.now(), calm = matchMedia("(prefers-reduced-motion: reduce)").matches, full = r; let moving = false;
+    const ease = (from, ms) => { const t = calm || !from ? 1 : Math.min(1, (now - from) / ms); if (t < 1) moving = true; return 1 - (1 - t) ** 3; };
+    this.points.concat(this.extra || []).forEach(([a, b], i) => {
+      const p = px(a, b); if (p.x < -full || p.y < -full || p.x > size.x + full || p.y > size.y + full) return;
+      const r = full * (.25 + .75 * ease(this.born[i], 700));
       const g = x.createRadialGradient(p.x, p.y, r * .45, p.x, p.y, r); g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
       x.fillStyle = g; x.beginPath(); x.arc(p.x, p.y, r, 0, 7); x.fill();
     });
@@ -172,14 +180,20 @@ const World = {
       x.stroke(); x.fillStyle = "#CFE6D2"; x.fillRect(0, 0, size.x, size.y);
     }
     x.globalCompositeOperation = "source-over"; x.textAlign = "center"; x.textBaseline = "middle"; x.font = "20px 'Do Hyeon', sans-serif";
-    (this.stops || []).forEach((s, i) => { const p = px(s.lat, s.lng); x.fillStyle = "#18242E"; x.beginPath(); x.arc(p.x, p.y, 16, 0, 7); x.fill(); x.lineWidth = 2; x.strokeStyle = "#fff"; x.stroke(); x.fillStyle = "#fff"; x.fillText(i + 1, p.x, p.y + 1); });
-    (this.flags || []).forEach((f) => {
-      const p = px(f.lat, f.lng), h = 34; x.lineJoin = "round"; x.lineCap = "round";
-      x.strokeStyle = "#18242E"; x.lineWidth = 3.5; x.beginPath(); x.moveTo(p.x, p.y); x.lineTo(p.x, p.y - h); x.stroke();
-      x.fillStyle = "#FF7A59"; x.lineWidth = 2; x.beginPath(); x.moveTo(p.x, p.y - h); x.lineTo(p.x + 27, p.y - h + 9.5); x.lineTo(p.x, p.y - h + 19); x.closePath(); x.fill(); x.stroke();
-      if (f.count) { x.fillStyle = "#18242E"; x.font = "14px 'Do Hyeon', sans-serif"; x.fillText(f.count, p.x + 9, p.y - h + 10); }
+    const dot = (p, radius, fill, line) => { x.beginPath(); x.arc(p.x, p.y, radius, 0, 7); x.fillStyle = fill; x.fill(); if (line) { x.lineWidth = line; x.strokeStyle = "#F6F0E2"; x.stroke(); } };
+    (this.stops || []).forEach((s, i, all) => {
+      const p = px(s.lat, s.lng), fresh = !this.view && i === all.length - 1 && this.foundAt;
+      if (fresh) { const t = ease(this.foundAt, 1100); if (t < 1) { x.beginPath(); x.arc(p.x, p.y, 16 + 70 * t, 0, 7); x.lineWidth = 3; x.strokeStyle = "rgba(255,122,89," + (1 - t) + ")"; x.stroke(); } }
+      dot(p, 16 * (fresh ? .4 + .6 * ease(this.foundAt, 500) : 1), "#14222E", 2.5); x.fillStyle = "#F6F0E2"; x.fillText(i + 1, p.x, p.y + 1);
     });
-    if (this.extra && this.extra.length && !this.pos && !this.hideMe) { const p = px(...this.extra[0]); x.fillStyle = "#FF7A59"; x.strokeStyle = "#fff"; x.lineWidth = 4; x.beginPath(); x.arc(p.x, p.y, 10, 0, 7); x.fill(); x.stroke(); }
-    if (this.pos && !this.hideMe) { const p = px(this.pos.lat, this.pos.lng); x.fillStyle = "#FF7A59"; x.strokeStyle = "#fff"; x.lineWidth = 4; x.beginPath(); x.arc(p.x, p.y, 10, 0, 7); x.fill(); x.stroke(); }
+    (this.flags || []).forEach((f) => {
+      const p = px(f.lat, f.lng), h = 34; x.lineJoin = "round"; x.lineCap = "round"; dot(p, 4, "#14222E", 2);
+      x.strokeStyle = "#F6F0E2"; x.lineWidth = 3; x.beginPath(); x.moveTo(p.x, p.y - 4); x.lineTo(p.x, p.y - h); x.stroke();
+      x.fillStyle = "#FF7A59"; x.beginPath(); x.moveTo(p.x, p.y - h); x.lineTo(p.x + 27, p.y - h + 9.5); x.lineTo(p.x, p.y - h + 19); x.closePath(); x.fill();
+      if (f.count) { x.fillStyle = "#14222E"; x.font = "14px 'Do Hyeon', sans-serif"; x.fillText(f.count, p.x + 9, p.y - h + 10); }
+    });
+    const me = this.hideMe ? null : this.pos ? this.pos : this.extra && this.extra.length ? { lat: this.extra[0][0], lng: this.extra[0][1] } : null;
+    if (me) { const p = px(me.lat, me.lng); dot(p, 20, "rgba(255,122,89,.28)"); dot(p, 9, "#FF7A59", 3.5); }
+    if (moving && !this.frame) this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw(); });
   }
 };

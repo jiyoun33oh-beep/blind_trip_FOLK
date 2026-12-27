@@ -25,3 +25,29 @@ function fogMap(at, moving, open) {
     ${CITY}${fog}
     <g class="route">${WALKS.map((d) => `<path d="${d}"/>`).join("")}</g>${marks}</svg>`;
 }
+
+// 첫 화면 표지: 안개 낀 등고선 지도 위를 둥근 빛이 돌아다님. 실제 지형이 아니라 연출용 그림입니다.
+let coverCache = "";
+function coverArt() {
+  if (!coverCache) {
+    // 산 하나의 등고선을 바깥에서 안쪽으로 그림
+    const hill = (cx, cy, size, turn) => Array.from({ length: 11 }, (_, k) => {
+      const r = size * (1 - k / 11.5);
+      return "M" + Array.from({ length: 72 }, (_, i) => {
+        const a = i / 72 * Math.PI * 2, w = r * (1 + .16 * Math.sin(2 * a + turn + k * .08) + .08 * Math.sin(3 * a - turn) + .035 * Math.sin(7 * a + k * .3));
+        return (cx + Math.cos(a) * w).toFixed(1) + " " + (cy + Math.sin(a) * w * .82).toFixed(1);
+      }).join("L") + "Z";
+    }).join("");
+    const land = `<path class="land" d="${hill(130, 150, 190, .6)}${hill(306, 262, 170, 2.4)}${hill(40, 372, 120, 4)}${hill(352, 40, 110, 1.2)}"/>`;
+    const river = `<path d="M-20 318C70 262 118 330 196 286S330 186 440 214" fill="none" stroke="#7FBFE3" stroke-width="16" stroke-linecap="round"/>`;
+    const spots = [[158, 148], [232, 214], [288, 126]];
+    coverCache = `<defs><radialGradient id="glow"><stop offset=".62" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+      <mask id="lamp" maskUnits="userSpaceOnUse" x="-100" y="-100" width="600" height="600"><circle class="lamp" r="66" fill="url(#glow)"/></mask></defs>
+      <rect x="-100" y="-100" width="600" height="600" fill="#0F2233"/>${land}
+      <g class="open" mask="url(#lamp)"><rect x="-100" y="-100" width="600" height="600" fill="#CFE6D2"/>${river}${land}</g>
+      <path class="trail" d="M112 238C108 196 124 160 158 148S196 216 232 214 262 140 288 126"/><circle cx="112" cy="238" r="6" fill="#FF7A59" stroke="#F6F0E2" stroke-width="2.5"/>
+      ${spots.map(([x, y]) => `<g class="spot"><circle cx="${x}" cy="${y}" r="13"/><text x="${x}" y="${y + 5.5}">?</text></g>`).join("")}`;
+  }
+  // 버튼을 눌러 화면을 다시 그려도 빛의 위치가 이어지게 함
+  return `<svg class="cover-art" style="--t:-${(performance.now() / 1000 % 18).toFixed(2)}s" viewBox="0 72 360 330" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${coverCache}</svg>`;
+}
