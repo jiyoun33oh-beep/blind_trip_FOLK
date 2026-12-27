@@ -63,9 +63,13 @@ const AI = {
     const pool = PLACES.filter((p) => p.region === city.id && !done.includes(p) && usable(p, c));
     const found = findRoutes(pool, now.length, here, clock, lim.end, money, c, home).filter(fits);
     if (!found.length) return list.length > 1 ? names + "을 모두 만족하는 곳은 없어요. 가장 중요한 것 하나만 말해 주세요." : "남은 예산과 시간에 맞는 곳이 없어요. 일정은 그대로예요.";
-    const keep = found.filter((r) => r.slice(1).every((p, i) => p === now[i + 1])); // 되도록 다음 장소 하나만 바꿈
+    // 힘들거나 배고플 때는 다음 장소가 가까운 것이 먼저. 가장 가까운 후보보다 10분 넘게 더 걸리는 곳은 뺌
+    const from = isNight(c) && now.length === 1 ? innOf(city) : here, leg = (r) => moveTime(from, r[0]); // 1박 2일의 마지막 장소는 숙소에서 출발
+    const soon = list.some((n) => ["쉴 곳", "먹을 곳", "가까운 곳"].includes(n)) ? Math.min(...found.map(leg)) + 10 : Infinity;
+    const good = found.filter((r) => leg(r) <= soon);
+    const keep = good.filter((r) => r.slice(1).every((p, i) => p === now[i + 1])); // 되도록 다음 장소 하나만 바꿈
     this.before = { at: s.at, ids: s.ids, changed: s.changed };
-    this.apply([...done, ...pickOne(keep.length ? keep : found)].map((p) => p.id));
+    this.apply([...done, ...pickNear(keep.length ? keep : good, c, done)].map((p) => p.id));
     return (names ? names + " 조건에 맞춰 " : "다른 곳으로 ") + "바꿨어요. 어디인지는 아직 비밀이에요.";
   },
   apply(ids) {
