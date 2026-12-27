@@ -1,0 +1,116 @@
+// [D·E 담당] 실제 지도, 안개, 위치(GPS), 개척률, 시연 모드
+const CLEAR = 130;          // 한 번에 안개가 걷히는 반경(m)
+const ARRIVE = 100;         // 목적지에 이만큼 가까워지면 도착(m)
+const AREA = { south: 37.525, north: 37.575, west: 127.025, east: 127.075 }; // 개척률 계산 구역
+const World = {
+  mode: "gps", pos: null, points: [], zones: {}, walking: false, status: "", watch: null, timer: null, map: null, el: null, onMove: null, onZone: null,
+
+  key() { return "blind-trip-fog-" + this.mode; }, // 시연 기록과 실제 기록을 따로 저장
+  load(mode) {
+    this.mode = mode; this.points = []; this.zones = {}; this.pos = null; this.status = "";
+    try { const d = JSON.parse(localStorage.getItem(this.key())); if (d) { this.points = d.points || []; this.zones = d.zones || {}; } } catch (e) {}
+    this.rateCache = null; this.draw();
+  },
+  save() { try { localStorage.setItem(this.key(), JSON.stringify({ points: this.points, zones: this.zones })); } catch (e) {} },
+  clear() { this.points = []; this.zones = {}; this.rateCache = null; this.save(); this.draw(); },
+
+  // 구역을 100m 칸으로 나눠, 안개가 걷힌 칸의 비율(%)
+  rate() {
+    if (this.rateCache !== null && this.rateCache !== undefined) return this.rateCache;
+    const dLat = 100 / 111195, dLng = dLat / Math.cos(37.55 * RAD); let all = 0, open = 0;
+    for (let lat = AREA.south; lat < AREA.north; lat += dLat) for (let lng = AREA.west; lng < AREA.east; lng += dLng) {
+      all++; if (this.points.some(([a, b]) => Math.abs(a - lat) < .0013 && distance({ lat: a, lng: b }, { lat, lng }) < CLEAR)) open++;
+    }
+    return (this.rateCache = open / all * 100);
+  },
+  // 위치 하나를 받아 안개를 걷고 새 구역을 확인
+  visit(p) {
+    const last = this.pos; this.pos = p;
+    const gap = last ? distance(last, p) : 0, steps = gap < 200 ? Math.max(1, Math.ceil(gap / 40)) : 1;
+    for (let i = 1; i <= steps; i++) {
+      const q = steps === 1 ? p : { lat: last.lat + (p.lat - last.lat) * i / steps, lng: last.lng + (p.lng - last.lng) * i / steps };
+      if (!this.points.some(([a, b]) => distance({ lat: a, lng: b }, q) < 35)) { this.points.push([+q.lat.toFixed(5), +q.lng.toFixed(5)]); this.rateCache = null; }
+    }
+    ZONES.forEach((z) => { if (!this.zones[z.id] && distance(z, p) < ZONE_RADIUS) { this.zones[z.id] = "open"; if (this.onZone) this.onZone(z); } });
+    if (this.map) this.map.setView([p.lat, p.lng], this.map.getZoom(), { animate: false });
+    this.draw(); if (this.onMove) this.onMove();
+  },
+  startGps() {
+    this.stop();
+    if (!navigator.geolocation) { this.status = "이 브라우저에서는 위치를 쓸 수 없어요."; return; }
+    this.status = "내 위치를 찾고 있어요.";
+    this.watch = navigator.geolocation.watchPosition((g) => {
+      if (g.coords.accuracy > 100) { this.status = "위치가 아직 정확하지 않아요. 실외로 나가면 좋아져요."; if (this.onMove) this.onMove(); return; }
+      this.status = ""; this.visit({ lat: g.coords.latitude, lng: g.coords.longitude }); this.save();
+    }, (e) => {
+      this.status = e.code === 1 ? "위치 권한이 꺼져 있어요. 도착 버튼으로 계속할 수 있어요." : "위치를 찾지 못했어요. 도착 버튼으로 계속할 수 있어요.";
+      if (this.onMove) this.onMove();
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+  },
+  stop() { if (this.watch !== null) navigator.geolocation.clearWatch(this.watch); this.watch = null; clearInterval(this.timer); this.walking = false; },
+  // 시연 모드: 목적지까지 약 4초 동안 걸어가는 것처럼 위치를 옮김
+  walkTo(to, done) {
+    if (this.walking) return;
+    const from = this.pos || START, total = Math.max(2, Math.ceil(distance(from, to) / 35));
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches; let i = 0; this.walking = true;
+    const began = performance.now();
+    this.timer = setInterval(() => {
+      const goal = calm ? total : Math.min(total, Math.ceil((performance.now() - began) / 4000 * total));
+      while (i < goal) { i++; const t = i / total; this.visit({ lat: from.lat + (to.lat - from.lat) * t, lng: from.lng + (to.lng - from.lng) * t }); }
+      if (i >= total) { clearInterval(this.timer); this.walking = false; this.save(); done(); }
+    }, 40);
+  },
+  // 목적지 이름 대신 방향과 거리만 알려줌
+  compass(to) {
+    if (!this.pos) return "";
+    const m = distance(this.pos, to), a = Math.atan2((to.lng - this.pos.lng) * Math.cos(to.lat * RAD), to.lat - this.pos.lat) / RAD;
+    const dir = ["북", "북동", "동", "남동", "남", "남서", "서", "북서"][Math.round((a + 360) / 45) % 8];
+    return dir + "쪽으로 " + (m < 1000 ? Math.round(m / 10) * 10 + "m" : (m / 1000).toFixed(1) + "km");
+  },
+
+  // 지도는 한 번만 만들고, 화면이 바뀔 때마다 slot으로 옮겨 붙임
+  mount(slot, stops, fit) {
+    if (!this.map) {
+      this.el = document.createElement("div"); this.el.className = "world"; slot.appendChild(this.el);
+      this.map = L.map(this.el, { zoomControl: false, attributionControl: true, minZoom: 12, maxZoom: 18 }).setView([START.lat, START.lng], 15);
+      this.map.attributionControl.setPrefix(false);
+      // 파일을 더블클릭해 열면(file://) 지도 서버가 거절하므로 간단한 배경만 사용
+      if (location.protocol.startsWith("http")) L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>', referrerPolicy: "strict-origin-when-cross-origin" }).on("tileload", () => { if (!this.tiles) { this.tiles = true; this.draw(); } }).addTo(this.map);
+      this.fog = document.createElement("canvas"); this.fog.className = "fog"; this.el.appendChild(this.fog);
+      this.marks = L.layerGroup().addTo(this.map);
+      this.map.on("move zoom viewreset resize", () => this.draw());
+    } else slot.appendChild(this.el);
+    this.map.invalidateSize({ animate: false });
+    this.stops = stops;
+    if (fit && stops.length) this.map.fitBounds([[START.lat, START.lng], ...stops.map((p) => [p.lat, p.lng])], { padding: [36, 36], animate: false });
+    else { const p = this.pos || stops[stops.length - 1] || START; this.map.setView([p.lat, p.lng], 15, { animate: false }); }
+    this.draw();
+  },
+  draw() {
+    if (!this.map || !this.el.isConnected) return;
+    const size = this.map.getSize(), k = Math.min(2, devicePixelRatio || 1), c = this.fog, x = c.getContext("2d");
+    if (c.width !== size.x * k || c.height !== size.y * k) { c.width = size.x * k; c.height = size.y * k; }
+    x.setTransform(k, 0, 0, k, 0, 0); x.clearRect(0, 0, size.x, size.y);
+    x.fillStyle = "rgba(24,52,74,.95)"; x.fillRect(0, 0, size.x, size.y);
+    x.globalCompositeOperation = "destination-out";
+    const px = (lat, lng) => this.map.latLngToContainerPoint([lat, lng]);
+    const mid = this.map.getCenter(), r = Math.abs(px(mid.lat + CLEAR / 111195, mid.lng).y - px(mid.lat, mid.lng).y) * 1.35;
+    this.points.forEach(([a, b]) => {
+      const p = px(a, b); if (p.x < -r || p.y < -r || p.x > size.x + r || p.y > size.y + r) return;
+      const g = x.createRadialGradient(p.x, p.y, r * .45, p.x, p.y, r); g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
+      x.fillStyle = g; x.beginPath(); x.arc(p.x, p.y, r, 0, 7); x.fill();
+    });
+    if (!this.tiles) { // 지도를 못 불러오면 200m 격자로 대신 표시
+      x.globalCompositeOperation = "destination-over"; x.strokeStyle = "#fff"; x.lineWidth = 5; x.beginPath();
+      const g = 200 / 111195, h = g / Math.cos(37.55 * RAD), b = this.map.getBounds();
+      if (this.map.getZoom() > 12) {
+        for (let v = Math.floor(b.getSouth() / g) * g; v < b.getNorth(); v += g) { const y = px(v, mid.lng).y; x.moveTo(0, y); x.lineTo(size.x, y); }
+        for (let v = Math.floor(b.getWest() / h) * h; v < b.getEast(); v += h) { const q = px(mid.lat, v).x; x.moveTo(q, 0); x.lineTo(q, size.y); }
+      }
+      x.stroke(); x.fillStyle = "#CFE6D2"; x.fillRect(0, 0, size.x, size.y);
+    }
+    x.globalCompositeOperation = "source-over"; x.textAlign = "center"; x.textBaseline = "middle"; x.font = "20px 'Do Hyeon', sans-serif";
+    (this.stops || []).forEach((s, i) => { const p = px(s.lat, s.lng); x.fillStyle = "#18242E"; x.beginPath(); x.arc(p.x, p.y, 16, 0, 7); x.fill(); x.lineWidth = 2; x.strokeStyle = "#fff"; x.stroke(); x.fillStyle = "#fff"; x.fillText(i + 1, p.x, p.y + 1); });
+    if (this.pos && !this.hideMe) { const p = px(this.pos.lat, this.pos.lng); x.fillStyle = "#FF7A59"; x.strokeStyle = "#fff"; x.lineWidth = 4; x.beginPath(); x.arc(p.x, p.y, 10, 0, 7); x.fill(); x.stroke(); }
+  }
+};

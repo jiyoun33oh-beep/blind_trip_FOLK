@@ -1,0 +1,54 @@
+/* [C 담당] 색은 여기서 바꾸면 전체에 적용됩니다. 지도 그림의 색은 map.js에 있습니다 */
+:root { --fog: #18344A; --deep: #10273A; --coral: #FF7A59; --peach: #FFB199; --mint: #CFE6D2; --ink: #18242E; --line: #7F98AA; --red: #C62828; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--deep); color: #fff; font: 16px/1.5 "IBM Plex Sans KR", sans-serif; word-break: keep-all; }
+button, input { font: inherit; color: inherit; } button { cursor: pointer; }
+:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+h1, h2, p, dl, dd, ol { margin: 0; }
+h1, .logo, .names, article i, .map text { font-family: "Do Hyeon", sans-serif; font-weight: 400; font-style: normal; }
+h1 { font-size: 42px; line-height: 1.15; } h1.small { font-size: 32px; } h2, label { font-size: 15px; font-weight: 700; } h2 + div { margin-top: 8px; }
+.screen { position: relative; max-width: 430px; min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: 24px 24px 28px; background: var(--fog); display: flex; flex-direction: column; justify-content: space-between; gap: 16px; overflow: hidden; }
+header, .groups { display: flex; flex-direction: column; gap: 14px; } .groups { gap: 20px; }
+.top { display: flex; justify-content: space-between; align-items: center; } .top span { display: flex; gap: 14px; }
+.logo { font-size: 22px; } .logo b { font-weight: 400; color: var(--peach); }
+.two, .three { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); } .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.wrap { display: flex; flex-wrap: wrap; gap: 8px; }
+input { display: block; width: 100%; min-width: 0; height: 48px; margin-top: 8px; padding: 0 16px; border: 0; border-radius: 24px; background: #fff; color: var(--ink); font-size: 16px; }
+.two input { padding: 0 12px; } input::placeholder { color: #5B6B77; }
+small { display: block; margin-top: 8px; font-size: 14px; font-weight: 400; }
+.chip { min-height: 48px; padding: 0 16px; border: 2px solid var(--line); border-radius: 24px; background: transparent; font-weight: 700; } .two .chip, .three .chip { padding: 0 6px; }
+.chip[aria-pressed=true] { background: var(--mint); border-color: var(--mint); color: var(--ink); } .cross .chip[aria-pressed=true] { text-decoration: line-through; }
+.main { width: 100%; min-height: 60px; border: 0; border-radius: 30px; background: var(--coral); color: var(--ink); font-size: 18px; font-weight: 700; } .main.red { background: var(--red); color: #fff; }
+.link { min-height: 44px; padding: 0; border: 0; background: none; text-align: left; font-size: 15px; text-decoration: underline; text-underline-offset: 4px; } .center { width: 100%; text-align: center; }
+.sos { min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: var(--red); color: #fff; font-weight: 700; }
+.option { min-height: 76px; padding: 12px 22px; text-align: left; border: 2px solid var(--line); border-radius: 24px; background: transparent; } .option b, .option span { display: block; } .option b { font-size: 18px; }
+/* 지도 */
+.full { margin: 0 -24px; } .map { display: block; width: 100%; height: 300px; }
+.hole { fill: #fff; } .path { fill: none; stroke: #fff; stroke-width: 74; stroke-linecap: round; stroke-dasharray: 1; }
+.route path { fill: none; stroke: var(--coral); stroke-width: 3; stroke-dasharray: 1 9; stroke-linecap: round; }
+.me { fill: var(--coral); stroke: #fff; stroke-width: 5; } .map text { font-size: 23px; text-anchor: middle; }
+.hidden circle { fill: var(--fog); stroke: var(--peach); stroke-width: 2.5; } .hidden text { fill: #fff; } .known circle { fill: var(--ink); } .known text { fill: #fff; }
+.path.fresh { animation: walk 1.8s ease-in-out; } .hole.fresh { animation: bloom 1s 1.3s ease-out backwards; } .rise { animation: rise .7s 1.2s ease-out backwards; }
+@keyframes walk { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes bloom { from { r: 0; } to { r: 54px; } }
+@keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .fresh, .rise { animation: none !important; } }
+/* 티켓 */
+.names { padding-left: 26px; font-size: 22px; line-height: 1.4; }
+dl { display: grid; grid-template-columns: repeat(3, auto); gap: 12px; } .wide { grid-column: 1 / -1; } dt { font-size: 14px; color: #C4D3DE; } dd { font-size: 17px; font-weight: 700; }
+/* 여행 */
+.trip { padding-top: 0; gap: 14px; } .hero { position: relative; } .hero .slot { height: 236px; margin-top: 64px; } .hero .top { position: absolute; left: 0; right: 0; top: 0; padding: 10px 24px; background: var(--fog); }
+.place { display: grid; gap: 6px; } .place small { margin: 0; color: var(--peach); font-weight: 700; } .place h1 { font-size: 36px; } .big { font-size: 18px; line-height: 1.4; font-weight: 500; overflow-wrap: anywhere; } .big b { color: var(--peach); }
+.next { padding: 14px 0; border-top: 2px dotted var(--line); border-bottom: 2px dotted var(--line); } .next h2 { color: var(--peach); }
+.talk { display: grid; gap: 8px; } form { display: flex; gap: 8px; } form input { margin: 0; } form .chip { flex-shrink: 0; }
+.veil { position: fixed; z-index: 2; inset: 0; background: rgba(8, 20, 30, .78); display: flex; align-items: flex-end; justify-content: center; } .veil section { width: 100%; max-width: 430px; background: var(--deep); border-radius: 28px 28px 0 0; padding: 28px 24px; display: grid; gap: 12px; }
+/* 기록 */
+.clear { background: var(--mint); color: var(--ink); } .clear .slot { height: 250px; } .clear :focus-visible { outline-color: var(--ink); }
+article { padding: 12px 0; border-top: 2px dotted #5C7F68; } article > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } article i { font-size: 22px; } em { font-style: normal; font-size: 14px; background: #fff; border-radius: 12px; padding: 1px 10px; }
+/* 실제 지도 */
+.slot { position: relative; overflow: hidden; } .world { position: absolute; inset: 0; z-index: 0; background: var(--mint); } .world .fog { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 450; pointer-events: none; }
+.leaflet-container { font: inherit; } .leaflet-container .leaflet-control-attribution { font-size: 11px; background: rgba(255, 255, 255, .85); color: var(--ink); }
+.rate { position: absolute; z-index: 1; left: 24px; bottom: 12px; padding: 4px 12px; border-radius: 14px; background: #fff; color: var(--ink); font-size: 14px; font-weight: 700; }
+#zone:empty { display: none; } #zone { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 10px 10px 20px; border-radius: 24px; background: var(--mint); color: var(--ink); } #zone b { display: block; font-size: 14px; } #zone .chip { border-color: var(--ink); flex-shrink: 0; }
+.next p b { font-weight: 700; } a.main { display: flex; align-items: center; justify-content: center; text-decoration: none; } .stick { position: sticky; bottom: 12px; z-index: 1; } .main:disabled { background: var(--peach); }
+footer { display: grid; gap: 8px; } footer .chip { width: 100%; } .veil { z-index: 5; }

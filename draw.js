@@ -1,0 +1,90 @@
+// [E 담당] 추첨과 일정 변경. 화면 코드는 여기에 넣지 마세요.
+const HOURS = { "3시간": 180, "반나절": 300, "하루": 480 };
+const BUDGETS = { "1만원": 10000, "3만원": 30000, "5만원": 50000 };
+const RAD = Math.PI / 180;
+// 두 지점의 직선거리(m)
+function distance(a, b) {
+  const x = (b.lng - a.lng) * RAD * Math.cos((a.lat + b.lat) / 2 * RAD), y = (b.lat - a.lat) * RAD;
+  return Math.sqrt(x * x + y * y) * 6371000;
+}
+// 이동 시간 어림값(분). 가까우면 걷고, 멀면 대중교통으로 계산. 실제 길찾기 결과가 아닙니다.
+function moveTime(a, b) {
+  const km = distance(a, b) / 1000 * 1.3;
+  return Math.ceil(km <= 1.6 ? km * 14 : 16 + km * 4);
+}
+
+const toMin = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const toTime = (n) => String(Math.floor(n / 60) % 24).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
+const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
+const stay = (p, c) => (c.pace === "부지런하게" ? Math.round(p.minutes * 0.7) : p.minutes);
+const liked = (p, c) => p.tags.some((t) => c.tastes.includes(t));
+
+// count곳을 순서대로 고르는 모든 방법 중, 예산·시간·영업시간에 맞는 것만 반환
+function findRoutes(pool, count, from, clock, end, money, c) {
+  if (count === 0) return clock + moveTime(from, START) <= end ? [[]] : []; // 출발점으로 돌아올 시간까지 확인
+  const out = [];
+  for (const p of pool) {
+    const arrive = clock + moveTime(from, p);
+    const leave = arrive + stay(p, c);
+    if (p.cost > money || arrive < p.open * 60 || leave > p.close * 60) continue;
+    const rest = findRoutes(pool.filter((q) => q !== p), count - 1, p, leave, end, money - p.cost, c);
+    for (const r of rest) out.push([p, ...r]);
+  }
+  return out;
+}
+
+// 여행 날짜에 여는 곳인지, 싫어하는 특징은 없는지
+const usable = (p, c) => !p.closed.includes(new Date(c.date + "T12:00").getDay()) && !p.avoid.some((a) => c.avoid.includes(a));
+
+// 조건 → 장소 3곳. 맞는 곳이 없으면 null
+function drawPlaces(c) {
+  const start = toMin(c.start);
+  const pool = PLACES.filter((p) => usable(p, c));
+  const all = findRoutes(pool, 3, START, start, start + HOURS[c.time], BUDGETS[c.budget], c);
+  if (!all.length) return null;
+  // 취향 2곳 + 의외 1곳을 먼저 찾고, 없으면 가능한 것 중에서 뽑기
+  const best = all.filter((r) => liked(r[0], c) && liked(r[1], c) && !liked(r[2], c));
+  return pickOne(best.length ? best : all);
+}
+
+// 하나만 풀었을 때 실제로 티켓이 나오는 조건만 제안
+function suggestRelax(c) {
+  const tries = [];
+  if (c.budget !== "5만원") tries.push({ label: "예산을 5만원으로", now: "지금은 " + c.budget, change: { budget: "5만원" } });
+  if (c.time !== "하루") tries.push({ label: "시간을 하루로", now: "지금은 " + c.time, change: { time: "하루" } });
+  if (c.pace !== "부지런하게") tries.push({ label: "조금 부지런하게", now: "머무는 시간을 줄여요", change: { pace: "부지런하게" } });
+  c.avoid.forEach((a) => tries.push({ label: a + "도 괜찮아요", now: "지금은 제외", change: { avoid: c.avoid.filter((x) => x !== a) } }));
+  if (c.start !== "11:00") tries.push({ label: "오전 11시에 출발", now: "지금은 " + c.start, change: { start: "11:00" } });
+  return tries.filter((t) => drawPlaces({ ...c, ...t.change }));
+}
+
+// 직접 쓴 말 → 상황. 나중에 이 함수만 AI 호출로 바꾸면 됩니다.
+function readSituation(text) {
+  if (/발|다리|힘들|피곤|지쳐|지쳤/.test(text)) return "힘들어";
+  if (/배고|배가 고|먹고/.test(text)) return "배고파";
+  if (/비|눈 와|눈이|젖|추워|춥/.test(text)) return "비 와";
+  return null;
+}
+
+// 상황에 맞게 남은 장소만 교체. { ok, route, message }
+function changePlan(trip, situation) {
+  const c = trip.conditions;
+  const done = trip.route.slice(0, trip.at + 1);
+  const left = trip.route.length - done.length;
+  if (!left) return { ok: false, route: trip.route, message: "이미 마지막 장소예요." };
+  const start = toMin(c.start);
+  const clock = done.reduce((t, p, i) => t + moveTime(done[i - 1] || START, p) + stay(p, c), start);
+  const money = BUDGETS[c.budget] - done.reduce((s, p) => s + p.cost, 0);
+  const pool = PLACES.filter((p) => !done.includes(p) && usable(p, c));
+  const fits = {
+    "비 와": (r) => r.every((p) => p.indoor),
+    "힘들어": (r) => r[0].rest && !r[0].avoid.includes("오래 걷기"),
+    "배고파": (r) => r[0].tags.includes("먹거리")
+  }[situation];
+  const now = trip.route.slice(trip.at + 1);
+  if (fits(now)) return { ok: true, route: trip.route, message: "다음 장소가 이미 잘 맞아요. 그대로 가도 괜찮아요." };
+  const routes = findRoutes(pool, left, done[done.length - 1] || START, clock, start + HOURS[c.time], money, c).filter(fits);
+  if (!routes.length) return { ok: false, route: trip.route, message: "남은 예산과 시간에 맞는 곳이 없어요. 일정은 그대로예요." };
+  const said = { "비 와": "실내로 바꿨어요.", "힘들어": "쉴 수 있는 곳으로 바꿨어요.", "배고파": "먹을 수 있는 곳을 먼저 넣었어요." };
+  return { ok: true, route: [...done, ...pickOne(routes)], message: said[situation] + " 어디인지는 아직 비밀이에요." };
+}
