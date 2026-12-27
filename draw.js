@@ -1,7 +1,22 @@
 // [팀원 4 전용] 추첨과 일정 변경. 화면 코드는 여기에 넣지 마세요.
 const HOURS = { "반나절": 300, "당일": 840, "1박 2일": 2160 };
-const BUDGETS = { "5만원": 50000, "10만원": 100000, "20만원": 200000, "30만원": 300000 }; // 교통비, 식비, 숙소비 포함
-const LODGING = 60000, MEAL = 10000, LOCAL = 6000; // 1박 숙소비, 한 끼, 하루 현지 교통비 어림값
+const BUDGETS = { "5만원": 50000, "10만원": 100000, "20만원": 200000, "30만원": 300000, "40만원": 400000, "50만원": 500000 }; // 교통비, 식비, 숙소비 포함
+const MEAL = 12000, LOCAL = 6000; // 한 끼(2026년 11월 서울 비빔밥 12,077원, 칼국수 10,115원 참고), 하루 현지 교통비(버스 네 번 안팎)
+const MEALS = { "반나절": 1, "당일": 2, "1박 2일": 4 }; // 여행 중 먹는 끼니 수
+// 서울에서 가는 KTX 일반실 어른 편도 요금(원)과 시간(분). 2026년 7~12월 시간표에서 확인. 할인 전 금액
+const KTX = { gangneung: [27600, 120], jeonju: [34400, 100], gyeongju: [49300, 130], busan: [59800, 160], yeosu: [46000, 185] };
+// 숙소 종류별 한 사람 1박 어림값. 호텔은 2026년 여름 강릉·경주·여수 평균가 참고, 나머지는 어림. 금·토요일 밤은 20% 더함
+const INNS = { "게스트하우스": 35000, "비즈니스호텔": 80000, "호텔": 170000 };
+// 도시마다 묵을 동네. 특정 숙소가 아니라 숙소가 모인 곳의 대략적인 위치
+const INN_AT = {
+  seoul: { name: "종로3가", lat: 37.5704, lng: 126.9921 }, gangneung: { name: "경포해변", lat: 37.8045, lng: 128.9080 }, jeonju: { name: "전주한옥마을", lat: 35.8150, lng: 127.1530 },
+  gyeongju: { name: "황리단길", lat: 35.8370, lng: 129.2100 }, busan: { name: "서면", lat: 35.1577, lng: 129.0592 }, yeosu: { name: "이순신광장", lat: 34.7390, lng: 127.7360 }
+};
+const isNight = (c) => c.time === "1박 2일";
+const innOf = (region) => INN_AT[region.id];
+const innKind = (c) => (INNS[c.inn] ? c.inn : "게스트하우스");
+const innCost = (c, kind) => Math.round(INNS[kind || innKind(c)] * ([5, 6].includes(new Date(c.date + "T12:00").getDay()) ? 1.2 : 1) / 1000) * 1000;
+const DAY = 1440, MORNING = DAY + 570, BED = 22 * 60; // 둘째 날은 아침 9시 30분에 숙소에서 출발, 첫날은 밤 10시 전에 숙소 도착
 const RAD = Math.PI / 180;
 // 두 지점의 직선거리(m)
 function distance(a, b) {
@@ -18,18 +33,21 @@ function moveTime(a, b) {
 function travel(from, region) {
   const km = distance(from, region.station) / 1000;
   if (km < 30) return { min: Math.ceil(10 + km * 3.5), fare: 1500 + Math.round(km / 10) * 500 };
+  // 서울을 오가는 기차는 실제 요금을 씀. 역까지 가고 기다리는 1시간과 지하철비를 더하고, 도시가 들키지 않게 1,000원 단위로 올림
+  const train = distance(from, START) < 60000 ? KTX[region.id] : region.id === "seoul" ? KTX[(REGIONS.find((r) => r.id !== "seoul" && distance(r.station, from) < 30000) || {}).id] : null;
+  if (train) return { min: train[1] + 60, fare: Math.ceil((train[0] + 1500) / 1000) * 1000 };
   const viaSeoul = [from, region.station].some((p) => distance(p, START) < 60000); // 서울을 오가는 기차가 아니면 더 오래 걸린다고 봄
   return { min: Math.ceil((60 + km * .5) * (viaSeoul ? 1 : 1.4) / 10) * 10, fare: Math.max(5000, Math.round(km * .185) * 1000) };
 }
 // 장소 비용을 뺀 나머지 비용(원)과,
 // 도시에 도착하는 시각, 그 도시를 떠나야 하는 시각, 현지에서 쓸 수 있는 돈
 function costs(c, region) {
-  const days = c.time === "1박 2일" ? 2 : 1;
-  return { fare: travel(c.from, region).fare * 2, local: LOCAL * days, meals: c.time === "반나절" ? 0 : MEAL * (days === 2 ? 3 : 1), lodging: days === 2 ? LODGING : 0 };
+  const night = isNight(c), real = c.real || {}; // real: 여행자가 직접 확인해서 적은 금액. 있으면 어림값 대신 씀
+  return { fare: travel(c.from, region).fare * 2, local: LOCAL * (night ? 2 : 1), meals: MEAL * MEALS[c.time], lodging: night ? innCost(c) : 0, ...real };
 }
 function limits(c, region) {
-  const start = toMin(c.start), go = travel(c.from, region), night = c.time === "1박 2일", x = costs(c, region);
-  return { clock: start + go.min, end: night ? 22 * 60 : Math.min(start + HOURS[c.time], 23 * 60 + 30) - go.min, money: BUDGETS[c.budget] - x.fare - x.local - x.meals - x.lodging };
+  const start = toMin(c.start), go = travel(c.from, region), night = isNight(c), x = costs(c, region);
+  return { clock: start + go.min, end: night ? DAY + Math.min(20 * 60, 23 * 60 - go.min) : Math.min(start + HOURS[c.time], 23 * 60 + 30) - go.min, money: BUDGETS[c.budget] - x.fare - x.local - x.meals - x.lodging };
 }
 const regionOf = (route) => REGIONS.find((r) => r.id === (route[0] || {}).region) || REGIONS[0];
 const toMin = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
@@ -40,12 +58,18 @@ const liked = (p, c) => p.tags.some((t) => c.tastes.includes(t));
 
 // count곳을 순서대로 고르는 모든 방법 중, 예산·시간·영업시간에 맞는 것만 반환
 function findRoutes(pool, count, from, clock, end, money, c, home) {
+  if (isNight(c) && count === 1 && clock < DAY) { // 1박 2일의 마지막 한 곳은 숙소에서 자고 둘째 날에 감
+    const inn = innOf(REGIONS.find((r) => r.station === home));
+    if (clock + moveTime(from, inn) > BED) return [];
+    from = inn; clock = MORNING;
+  }
+  const day = clock >= DAY ? 1 : 0, base = day * DAY;
   if (count === 0) return clock + moveTime(from, home) <= end ? [[]] : []; // 역으로 돌아올 시간까지 확인
   const out = [];
   for (const p of pool) {
     const arrive = clock + moveTime(from, p);
     const leave = arrive + stay(p, c);
-    if (p.cost > money || arrive < p.open * 60 || leave > p.close * 60) continue;
+    if (p.cost > money || arrive - base < p.open * 60 || leave - base > p.close * 60 || !opens(p, c, day)) continue;
     const rest = findRoutes(pool.filter((q) => q !== p), count - 1, p, leave, end, money - p.cost, c, home);
     for (const r of rest) out.push([p, ...r]);
   }
@@ -53,11 +77,13 @@ function findRoutes(pool, count, from, clock, end, money, c, home) {
 }
 
 // 여행 날짜에 여는 곳인지, 싫어하는 특징은 없는지
-const usable = (p, c) => !p.closed.includes(new Date(c.date + "T12:00").getDay()) && !p.avoid.some((a) => c.avoid.includes(a));
+const opens = (p, c, day) => !p.closed.includes((new Date(c.date + "T12:00").getDay() + day) % 7);
+const usable = (p, c) => (opens(p, c, 0) || (isNight(c) && opens(p, c, 1))) && !p.avoid.some((a) => c.avoid.includes(a));
 
 // 조건 → 한 도시의 장소 3곳. 맞는 곳이 없으면 null
 function drawPlaces(c) {
-  const cities = REGIONS.map((region) => {
+  // 1박 2일이면 출발지와 같은 도시는 빼기
+  const cities = REGIONS.filter((region) => !isNight(c) || distance(c.from, region.station) > 30000).map((region) => {
     const t = limits(c, region), pool = PLACES.filter((p) => p.region === region.id && usable(p, c));
     return findRoutes(pool, 3, region.station, t.clock, t.end, t.money, c, region.station);
   }).filter((all) => all.length);
@@ -68,10 +94,24 @@ function drawPlaces(c) {
   return pickOne(best.length ? best : all);
 }
 
+// 하루 일정표(어림값). [{ day, at: 분, what }]. what: city 도시 도착, 0~2 장소 번호, inn 숙소 도착, morning 숙소 출발, home 집 도착
+function schedule(c, route) {
+  const region = regionOf(route), go = travel(c.from, region), out = []; let t = toMin(c.start) + go.min, here = region.station, day = 1;
+  const add = (what, at) => out.push({ day, at: at % DAY, what });
+  add("city", t);
+  route.forEach((p, i) => {
+    if (isNight(c) && i === 2) { const inn = innOf(region); add("inn", Math.max(15 * 60, t + moveTime(here, inn))); day = 2; here = inn; t = MORNING; add("morning", t); }
+    t += moveTime(here, p); add(i, t); t += stay(p, c); here = p;
+  });
+  add("home", t + moveTime(here, region.station) + go.min);
+  return out;
+}
+
 // 하나만 풀었을 때 실제로 티켓이 나오는 조건만 제안
 function suggestRelax(c) {
   const tries = [];
-  ["20만원", "30만원"].filter((b) => BUDGETS[b] > BUDGETS[c.budget]).forEach((b) => tries.push({ label: "예산을 " + b + "으로", now: "지금은 " + c.budget, change: { budget: b } }));
+  if (isNight(c) && innKind(c) !== "게스트하우스") tries.push({ label: "숙소를 게스트하우스로", now: "지금은 " + innKind(c), change: { inn: "게스트하우스" } });
+  Object.keys(BUDGETS).filter((b) => BUDGETS[b] > BUDGETS[c.budget] && drawPlaces({ ...c, budget: b })).slice(0, 2).forEach((b) => tries.push({ label: "예산을 " + b + "으로", now: "지금은 " + c.budget, change: { budget: b } }));
   if (c.time !== "당일") tries.push({ label: "당일치기로", now: "지금은 " + c.time, change: { time: "당일" } });
   if (c.pace !== "부지런하게") tries.push({ label: "조금 부지런하게", now: "머무는 시간을 줄여요", change: { pace: "부지런하게" } });
   c.avoid.forEach((a) => tries.push({ label: a + "도 괜찮아요", now: "지금은 제외", change: { avoid: c.avoid.filter((x) => x !== a) } }));

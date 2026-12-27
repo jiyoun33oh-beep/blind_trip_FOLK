@@ -49,3 +49,5 @@ const Home = {
     homeClear: () => { if (Home.sure) { Log.clear(Home.mode); World.load(Home.mode); World.clear(); Home.city = ""; } Home.sure = !Home.sure; render(); }
   }
 };
+// 실제 기록이 없고 시연 기록만 있으면, 새로고침해도 시연 기록부터 보여줌
+if (!Object.keys(Log.all("gps")).length && Object.keys(Log.all("demo")).length) Home.mode = "demo";

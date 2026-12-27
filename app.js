@@ -4,13 +4,14 @@ const KEY = "blind-trip-3";
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const fresh = () => ({
   screen: "home",
-  c: { date: today(), start: "09:00", time: "당일", budget: "10만원", from: { ...START }, avoid: [], pace: "느긋하게", tastes: ["자연", "먹거리"], meet: "혼자 할래요" },
+  c: { date: today(), start: "09:00", time: "당일", budget: "10만원", inn: "게스트하우스", from: { ...START }, avoid: [], pace: "느긋하게", tastes: ["자연", "먹거리"], meet: "혼자 할래요" },
   ids: [], city: 0, at: -1, notes: ["", "", ""], changed: [], started: false, mode: "gps" // city: 0 비밀, 1 도시 공개, 2 도시 도착
 });
 let s = fresh();
 let ui = { open: false, sos: false, zone: "", wipe: false, photos: [null, null, null], info: "", finding: false, rain: false, thinking: false, message: "", mood: "", said: "", asked: "", moving: false }; // 저장하지 않는 값
 let contact = ""; // 비상 연락처는 개인정보라 저장하지 않음
 try { const saved = JSON.parse(localStorage.getItem(KEY)); if (saved && saved.c && saved.c.from) s = saved; if (!s.started && s.c.from.name === "현위치") s.c.from = { ...START }; } catch (e) {}
+s.c.inn = innKind(s.c); // 예전에 저장된 조건에는 숙소 종류가 없음
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} };
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[x]));
@@ -18,7 +19,7 @@ const route = () => s.ids.map((id) => PLACES.find((p) => p.id === id));
 const region = () => regionOf(route());
 const span = (n) => (n >= 60 ? Math.floor(n / 60) + "시간" + (n % 60 ? " " + (n % 60) + "분" : "") : n + "분");
 const won = (n) => n.toLocaleString() + "원";
-const backBy = () => (s.c.time === "1박 2일" ? "다음 날" : toTime(Math.min(toMin(s.c.start) + HOURS[s.c.time], 23 * 60 + 30)) + " 전");
+const backBy = () => (isNight(s.c) ? "다음 날 " + toTime(Math.round(schedule(s.c, route()).pop().at / 10) * 10) + "쯤" : toTime(Math.min(toMin(s.c.start) + HOURS[s.c.time], 23 * 60 + 30)) + " 전");
 const day = () => { const [, m, d] = s.c.date.split("-"); return Number(m) + "월 " + Number(d) + "일"; };
 const kind = (p) => (liked(p, s.c) ? "취향에 맞춘 곳" : "의외의 곳");
 // 아이콘. 모두 24칸 격자에 같은 굵기의 선으로 그림
@@ -65,7 +66,8 @@ const screens = {
         <select aria-label="출발할 역 고르기" id="from"><option value="">역 고르기</option>${REGIONS.map((r) => `<option value="${r.id}"${s.c.from.name === r.station.name ? " selected" : ""}>${r.station.name}</option>`).join("")}</select></div>
         <small aria-live="polite">${esc(ui.info || "현위치는 거리 계산에만 쓰고, 저장하는 이미지나 링크에는 넣지 않아요.")}</small>`)}
       ${card("clock", "쓸 수 있는 시간", chips("time", Object.keys(HOURS), "three", (x) => (x === "1박 2일" ? "하룻밤 묵기" : "최대 " + span(HOURS[x]))))}
-      ${card("wallet", "한 사람 예산", chips("budget", Object.keys(BUDGETS), "four"), "교통비와 식비 포함")}
+      ${isNight(s.c) ? card("home", "어디서 묵을까요?", chips("inn", Object.keys(INNS), "three", (x) => "약 " + innCost(s.c, x) / 10000 + "만원") + `<small>숙소 종류를 정하면 여기에 맞춰 움직여요. 첫날 두 곳을 들르고 숙소에서 쉰 뒤, 둘째 날 한 곳을 보고 돌아와요. 동네는 도시와 함께 비밀이에요.</small>`, "혼자 1박") : ""}
+      ${card("wallet", "한 사람 예산", chips("budget", Object.keys(BUDGETS), "three"), "교통, 식사, 숙소 모두 포함")}
       ${card("block", "이것만은 빼주세요", chips("avoid", ["오래 걷기", "높은 곳", "사람 많은 곳", "야외"], "two cross"), "고르지 않아도 돼요")}
       <div class="dock"><button class="main" data-do="go" data-value="taste">다음${icon("next")}</button></div>
     </div></main>`,
@@ -121,7 +123,7 @@ const screens = {
         ${s.city === 2 ? `<div><small>${city.name} 개척률</small><b class="rate" id="rate"></b></div>` : ""}</div></section>
     <div class="panel">
     <div id="zone" aria-live="polite"></div>
-    ${p ? `<section class="place${rise}"><small>${kind(p)}</small><h1>${esc(p.name)}</h1>
+    ${s.slept && s.at === 1 ? `<section class="place${rise}"><small>둘째 날</small><h1>좋은 아침이에요</h1><p class="big">${esc(s.c.innName || innOf(city).name + " 숙소")}에서 마지막 장소로 떠나요.</p></section>` : p ? `<section class="place${rise}"><small>${kind(p)}</small><h1>${esc(p.name)}</h1>
       <div class="mission"><h2>${icon("flag")}도전</h2><p class="big">${esc(s.c.meet === "혼자 할래요" ? p.mission : p.talk)}</p>
         <label class="note">발견한 것<span id="count">${s.notes[s.at].length}/60</span><input id="note" aria-label="발견한 것 한 줄 기록" maxlength="60" placeholder="한 줄로 남겨보세요" value="${esc(s.notes[s.at])}"></label>
         ${ui.photos[s.at] ? `<img class="shot" src="${esc(ui.photos[s.at])}" alt="내가 남긴 도전 사진">` : ""}
@@ -130,6 +132,10 @@ const screens = {
     <section class="next"><h2>${s.city ? city.station.name + "까지" : "거기까지"}</h2><p class="far">약 ${span(go.min)}<span>편도 약 ${won(go.fare)}</span></p><p>거리로 어림한 값이에요. ${s.city ? "실제 차편과 요금은 예매할 때 확인하세요." : "표를 사기 직전에 열어보세요."}</p></section>
     ${s.city ? Prep.checks(s.c, r, s.prep || []) : ""}
     <div class="dock"><button class="main stick" data-do="${!s.city ? "openCity" : demo ? "ride" : "inCity"}">${!s.city ? icon("eye") + "도시 열어보기" : demo ? icon("train") + "시연: " + city.station.name + "으로 이동" : icon("pin") + city.station.name + "에 도착했어요"}</button></div>`
+    : needInn() ? `<section class="next${rise}"><h2>첫째 날의 마지막</h2><p class="clue">${esc(s.c.innName || innOf(city).name + " 근처 숙소")}에서 하룻밤</p>
+      <div class="way"><i id="needle">${icon("needle")}</i><b id="compass"></b></div>
+      <div class="tags"><span>${icon("home")}${innKind(s.c)}</span><span>${icon("wallet")}${s.c.real && s.c.real.lodging !== undefined ? "" : "약 "}${won(costs(s.c, city).lodging)}</span></div><p>${s.c.innName ? "화살표는 " + innOf(city).name + " 쪽을 가리켜요. 자세한 길은 숙소 주소로 확인하세요." : "숙소가 모인 동네를 알려드려요."} 내일은 여기에서 출발해요.</p></section>
+    <div class="dock"><button class="main stick" data-do="${demo ? "walk" : "sleep"}">${icon(demo ? "walk" : "home")}${demo ? "시연: 숙소까지 이동" : "숙소에 도착했어요"}</button></div>`
     : next ? `<section class="next${rise}"><h2>안개 너머 ${p ? "다음" : "첫"} 장소</h2><p class="clue">${esc(next.hint)}</p>
       <div class="way"><i id="needle">${icon("needle")}</i><b id="compass"></b></div>
       <div class="tags"><span>${icon(next.indoor ? "home" : "sun")}${next.indoor ? "실내" : "야외"}</span><span>${icon("wallet")}${next.cost ? next.cost.toLocaleString() + "원 안팎" : "무료"}</span></div></section>
@@ -190,9 +196,9 @@ function lockWalk() {
 }
 // 화면 전체를 다시 그리지 않고 거리와 개척률만 바꿈
 function hud() {
-  const next = route()[s.at + 1], q = (id) => document.getElementById(id);
+  const next = goal(), q = (id) => document.getElementById(id);
   if (q("rate")) q("rate").textContent = World.rate().toFixed(1) + "%";
-  if (q("compass") && next) { const t = World.status || (World.pos ? World.compass(next) + "." + (s.mode === "gps" && tooClose() ? " 도착하면 아래 버튼을 눌러주세요." : "") : ""); if (q("compass").textContent !== t) q("compass").textContent = t;
+  if (q("compass") && next) { const t = World.status || (World.pos ? World.compass(next) + "." + (s.mode === "gps" && !needInn() && tooClose() ? " 도착하면 아래 버튼을 눌러주세요." : "") : ""); if (q("compass").textContent !== t) q("compass").textContent = t;
     q("needle").hidden = !World.pos || !!World.status; if (World.pos) q("needle").firstChild.style.transform = "rotate(" + World.bearing(next).toFixed(0) + "deg)"; }
   const z = ZONES.find((x) => x.id === ui.zone && World.zones[x.id] === "open"), box = q("zone");
   if (box && box.dataset.id !== (z ? z.id : "")) { box.dataset.id = z ? z.id : ""; box.innerHTML = z ? `<p><b>새 구역을 열었어요</b> ${z.mission}</p><button class="chip" data-do="zoneDone">해냈어요</button>` : ""; }
@@ -206,10 +212,15 @@ function inCity() {
   ui.moving = true; go("trip"); checkRain();
 }
 function arrive() { if (s.at >= 2 || s.city < 2) return; s.at += 1; Log.add(s.mode, s.ids[s.at], s.c.date, ""); ui.moving = true; go("trip"); checkRain(); }
+// 1박 2일이면 두 곳을 본 뒤 숙소에 들렀다가 마지막 장소로 감
+const needInn = () => isNight(s.c) && s.city === 2 && s.at === 1 && !s.slept;
+const goal = () => (needInn() ? innOf(region()) : route()[s.at + 1]);
+const lastSpot = () => (s.slept && s.at === 1 ? innOf(region()) : route()[s.at] || region().station);
+function sleep() { if (!needInn()) return; s.slept = true; ui.moving = true; go("trip"); checkRain(); }
 // 비가 오고 다음 장소가 야외이면 실내로 바꾸자고 제안 (팀원 5의 weather.js)
 async function checkRain() {
   ui.rain = false; const next = route()[s.at + 1], at = s.at;
-  if (!Weather.ready || s.city < 2 || !next || next.indoor) return;
+  if (!Weather.ready || s.city < 2 || !next || next.indoor || needInn()) return;
   try { const wet = await Weather.raining(World.pos || route()[s.at] || START, s.mode === "demo"); if (wet && s.at === at && s.screen === "trip" && !World.walking) { ui.rain = true; if (document.activeElement.tagName !== "INPUT") render(); } } catch (e) {}
 }
 // 직접 쓴 말 이해하기: AI가 안 되면 단어 찾기로 (팀원 3의 ai.js)
@@ -230,26 +241,27 @@ function openShared() {
     const t = Together.ready && !s.started ? Together.read() : null; if (!t) return;
     const ids = t.ids.map(Number), c = t.c;
     if (new Set(ids).size !== 3 || ids.some((id) => !PLACES.find((p) => p.id === id)) || new Set(ids.map((id) => PLACES.find((p) => p.id === id).region)).size !== 1 || !/^\d{4}-\d{2}-\d{2}$/.test(c.date) || !/^\d{2}:\d{2}$/.test(c.start) || !HOURS[c.time] || !BUDGETS[c.budget]) return;
-    Object.assign(s, { ids, city: 0, at: -1, screen: "ticket" });
+    Object.assign(s, { ids, city: 0, at: -1, screen: "ticket" }); s.c.real = {}; s.c.innName = "";
     Object.assign(s.c, { date: c.date, start: c.start, time: c.time, budget: c.budget, pace: c.pace === "부지런하게" ? "부지런하게" : "느긋하게" });
     history.replaceState(null, "", location.pathname + location.search); // 새로고침할 때 같은 링크가 다시 열리지 않게
   } catch (e) {}
 }
 World.onZone = (z) => { ui.zone = z.id; };
 // 두 장소의 도착 범위(100m)가 겹치면 한자리에서 연달아 도착하므로, 자동 도착 대신 버튼으로 넘어감
-const tooClose = () => distance(route()[s.at] || region().station, route()[s.at + 1]) < ARRIVE * 2;
+const tooClose = () => distance(lastSpot(), route()[s.at + 1]) < ARRIVE * 2;
 World.onMove = () => {
   hud();
   const next = route()[s.at + 1];
   const live = s.mode === "gps" && s.started && s.screen === "trip" && !ui.sos && World.pos;
   if (live && s.city === 1 && distance(World.pos, region().station) < 1500) return inCity();
-  if (live && s.city === 2 && next && !tooClose() && distance(World.pos, next) < ARRIVE) arrive();
+  if (live && s.city === 2 && next && !needInn() && !tooClose() && distance(World.pos, next) < ARRIVE) arrive();
 };
 function go(screen) { s.screen = screen; ui.message = ""; ui.info = ""; ui.mood = ""; ui.said = ""; ui.asked = ""; ui.thinking = false; render(); scrollTo(0, 0); }
 function draw() {
+  s.c.real = {}; s.c.innName = ''; // 새 도시를 뽑으면 직접 적은 금액과 숙소는 지움
   const r = drawPlaces(s.c);
   if (!r) return go("relax");
-  Object.assign(s, { ids: r.map((p) => p.id), prep: [], city: 0, at: -1, notes: ["", "", ""], changed: [], started: false });
+  Object.assign(s, { ids: r.map((p) => p.id), prep: [], city: 0, at: -1, notes: ["", "", ""], changed: [], started: false, slept: false });
   ui.open = false; ui.photos = [null, null, null]; go("ticket");
 }
 function react(mood) {
@@ -260,7 +272,7 @@ function react(mood) {
   ui.rain = false; ui.message = res.message; ui.mood = mood; ui.said = ""; render();
 }
 const actions = {
-  go: (v) => go(v), draw, arrive, inCity,
+  go: (v) => go(v), draw, arrive, inCity, sleep,
   prep: (id) => { const done = s.prep || []; s.prep = done.includes(id) ? done.filter((x) => x !== id) : [...done, id]; render(); },
   openCity: () => { s.city = 1; ui.moving = true; go("trip"); World.onMove(); },
   ride: () => { lockWalk(); scrollTo(0, 0); World.ride(s.c.from, region().station, inCity); },
@@ -276,12 +288,12 @@ const actions = {
       s.c.from = { name: "현위치", lat, lng }; fail("현위치에서 출발해요.");
     }, (e) => fail(e.code === 1 ? "위치 권한이 꺼져 있어요. 역을 골라주세요." : "위치를 찾지 못했어요. 역을 골라주세요."), { timeout: 10000, maximumAge: 60000 });
   },
-  walk: () => { lockWalk(); scrollTo(0, 0); World.walkTo(route()[s.at + 1], arrive); },
+  walk: () => { lockWalk(); scrollTo(0, 0); World.walkTo(goal(), needInn() ? sleep : arrive); },
   zoneDone: () => { World.zones[ui.zone] = "done"; World.save(); hud(); },
   wipe: () => { if (ui.wipe) { World.clear(); Log.clear(s.mode); } ui.wipe = !ui.wipe; render(); },
   again: () => go("plan"),
   depart: (mode) => {
-    s.started = true; s.mode = mode; ui.open = false; World.load(mode);
+    s.started = true; s.slept = false; s.mode = mode; ui.open = false; World.load(mode);
     if (mode === "demo") { World.stop(); World.clear(); } else World.startGps(); // 시연은 매번 새 안개로 시작
     ui.photos = [null, null, null]; go("trip"); checkRain();
   },
@@ -293,7 +305,7 @@ const actions = {
   relax: (v) => { Object.assign(s.c, JSON.parse(v)); draw(); },
   sos: () => { ui.sos = true; render(); const b = document.querySelector(".veil a, .veil button"); if (b) b.focus({ preventScroll: true }); }, sosClose: () => { ui.sos = false; render(); },
  sosOpen: () => { ui.sos = false; ui.open = true; go("ticket"); },
-  ...Home.actions,
+  ...Home.actions, ...Prep.actions,
   reset: () => { World.stop(); Home.mode = s.mode; Home.city = ""; Home.sure = false; ui.wipe = false; ui.zone = ""; const c = s.c; s = fresh(); s.c = { ...c, date: today(), from: c.from.name === "현위치" ? { ...START } : c.from }; World.load(Home.mode); go("home"); },
   choose: (v, key) => {
     const old = s.c[key];
@@ -324,7 +336,7 @@ openShared();
 // 새로고침해도 하던 여행을 이어감
 if (s.started) {
   World.load(s.mode);
-  const here = route()[s.at] || region().station; World.setRegion(region());
+  const here = lastSpot(); World.setRegion(region());
   if (s.mode === "demo") { if (s.city === 2) World.visit({ lat: here.lat, lng: here.lng }); } else if (s.at < 2) World.startGps();
 } else World.load("gps"); // 전에 실제로 걸었던 곳은 티켓 지도에도 보임
 render();
