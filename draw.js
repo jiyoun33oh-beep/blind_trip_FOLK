@@ -107,6 +107,19 @@ function schedule(c, route) {
   return out;
 }
 
+// 구간별 이동 시간과 도착 시각(어림값). 날씨 확인에 씀. 실제 길찾기 결과가 아닙니다.
+// { door: 집→도시 편도(분), total: 도시 안 이동 합계(분), moves: [{ from, to, min, when }] }. when은 도착 시각 "2027-01-09T12:38"
+// from과 to에는 이름과 좌표가 있음. 아직 비밀인 장소 이름은 화면에 보여주지 마세요.
+function legs(c, route) {
+  const region = regionOf(route), home = region.station, plan = schedule(c, route), spot = ({ name, lat, lng }) => ({ name, lat, lng });
+  const stamp = (day, at) => new Date(Date.parse(c.date + "T00:00Z") + ((day - 1) * DAY + at) * 60000).toISOString().slice(0, 16);
+  const stops = plan.filter((e) => typeof e.what === "number" || e.what === "inn").map((e) => ({ place: e.what === "inn" ? innOf(region) : route[e.what], when: stamp(e.day, e.at) }));
+  const last = plan.filter((e) => typeof e.what === "number").pop(), end = route[route.length - 1];
+  stops.push({ place: home, when: stamp(last.day, last.at + stay(end, c) + moveTime(end, home)) });
+  const moves = stops.map((x, i) => { const from = i ? stops[i - 1].place : home; return { from: spot(from), to: spot(x.place), min: moveTime(from, x.place), when: x.when }; });
+  return { door: travel(c.from, region).min, total: moves.reduce((sum, m) => sum + m.min, 0), moves };
+}
+
 // 하나만 풀었을 때 실제로 티켓이 나오는 조건만 제안
 function suggestRelax(c) {
   const tries = [];
