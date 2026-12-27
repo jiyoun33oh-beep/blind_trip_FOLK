@@ -48,16 +48,35 @@ const World = {
     }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
   },
   stop() { if (this.watch !== null) navigator.geolocation.clearWatch(this.watch); this.watch = null; clearInterval(this.timer); this.walking = false; },
-  // 시연 모드: 목적지까지 약 4초 동안 걸어가는 것처럼 위치를 옮김
-  walkTo(to, done) {
+  // 실제 보행 경로를 받아옴(FOSSGIS OSRM 서버). 2.5초 안에 못 받으면 직선으로 대신함
+  async path(from, to) {
+    const line = [from, { lat: to.lat, lng: to.lng }], stop = new AbortController(), late = setTimeout(() => stop.abort(), 2500);
+    try {
+      const at = (p) => p.lng.toFixed(5) + "," + p.lat.toFixed(5);
+      const res = await fetch("https://routing.openstreetmap.de/routed-foot/route/v1/foot/" + at(from) + ";" + at(to) + "?overview=full&geometries=geojson", { signal: stop.signal });
+      const road = (await res.json()).routes[0].geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
+      const long = road.reduce((m, p, i) => m + (i ? distance(road[i - 1], p) : 0), 0);
+      // 엉뚱하게 먼 길이나 다른 곳이 오면 쓰지 않음
+      if (road.length < 2 || !(long < distance(from, to) * 4 + 500) || distance(road[0], from) > 400 || distance(road[road.length - 1], to) > 400) return line;
+      return [from, ...road, line[1]];
+    } catch (e) { return line; } finally { clearTimeout(late); }
+  },
+  // 시연 모드: 실제 길을 따라 약 5초 동안 걸어가는 것처럼 위치를 옮김
+  async walkTo(to, done) {
     if (this.walking) return;
-    const from = this.pos || START, total = Math.max(2, Math.ceil(distance(from, to) / 35));
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches; let i = 0; this.walking = true;
-    const began = performance.now();
+    this.walking = true;
+    const road = await this.path(this.pos || START, to), spots = [];
+    if (!this.walking) return; // 길을 받는 동안 여행을 그만둔 경우
+    road.forEach((p, i) => {
+      if (!i) return;
+      const q = road[i - 1], n = Math.max(1, Math.ceil(distance(q, p) / 30));
+      for (let k = 1; k <= n; k++) spots.push({ lat: q.lat + (p.lat - q.lat) * k / n, lng: q.lng + (p.lng - q.lng) * k / n });
+    });
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches, began = performance.now(); let i = 0;
     this.timer = setInterval(() => {
-      const goal = calm ? total : Math.min(total, Math.ceil((performance.now() - began) / 4000 * total));
-      while (i < goal) { i++; const t = i / total; this.visit({ lat: from.lat + (to.lat - from.lat) * t, lng: from.lng + (to.lng - from.lng) * t }); }
-      if (i >= total) { clearInterval(this.timer); this.walking = false; this.save(); done(); }
+      const goal = calm ? spots.length : Math.min(spots.length, Math.ceil((performance.now() - began) / 5000 * spots.length));
+      while (i < goal) this.visit(spots[i++]);
+      if (i >= spots.length) { clearInterval(this.timer); this.walking = false; this.save(); done(); }
     }, 40);
   },
   // 목적지 이름 대신 방향과 거리만 알려줌
@@ -69,20 +88,23 @@ const World = {
   },
 
   // 지도는 한 번만 만들고, 화면이 바뀔 때마다 slot으로 옮겨 붙임
-  mount(slot, stops, fit) {
+  // view: "" 내 위치 중심, "area" 전체 구역(목적지 위치를 숨김), "stops" 장소가 다 보이게
+  // clear: 걷지 않았지만 안개를 걷어 보여줄 곳
+  mount(slot, stops, view, clear) {
     if (!this.map) {
       this.el = document.createElement("div"); this.el.className = "world"; slot.appendChild(this.el);
       this.map = L.map(this.el, { zoomControl: false, attributionControl: true, minZoom: 12, maxZoom: 18 }).setView([START.lat, START.lng], 15);
       this.map.attributionControl.setPrefix(false);
       // 파일을 더블클릭해 열면(file://) 지도 서버가 거절하므로 간단한 배경만 사용
-      if (location.protocol.startsWith("http")) L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>', referrerPolicy: "strict-origin-when-cross-origin" }).on("tileload", () => { if (!this.tiles) { this.tiles = true; this.draw(); } }).addTo(this.map);
+      if (location.protocol.startsWith("http")) L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> | <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">OSRM</a>', referrerPolicy: "strict-origin-when-cross-origin" }).on("tileload", () => { if (!this.tiles) { this.tiles = true; this.draw(); } }).addTo(this.map);
       this.fog = document.createElement("canvas"); this.fog.className = "fog"; this.el.appendChild(this.fog);
       this.marks = L.layerGroup().addTo(this.map);
       this.map.on("move zoom viewreset resize", () => this.draw());
     } else slot.appendChild(this.el);
     this.map.invalidateSize({ animate: false });
-    this.stops = stops;
-    if (fit && stops.length) this.map.fitBounds([[START.lat, START.lng], ...stops.map((p) => [p.lat, p.lng])], { padding: [36, 36], animate: false });
+    this.stops = stops; this.extra = (clear || []).map((p) => [p.lat, p.lng]);
+    if (view === "area") this.map.fitBounds([[AREA.south, AREA.west], [AREA.north, AREA.east]], { animate: false });
+    else if (view === "stops" && stops.length) this.map.fitBounds([[START.lat, START.lng], ...stops.map((p) => [p.lat, p.lng])], { padding: [36, 36], animate: false });
     else { const p = this.pos || stops[stops.length - 1] || START; this.map.setView([p.lat, p.lng], 15, { animate: false }); }
     this.draw();
   },
@@ -94,8 +116,8 @@ const World = {
     x.fillStyle = "rgba(24,52,74,.95)"; x.fillRect(0, 0, size.x, size.y);
     x.globalCompositeOperation = "destination-out";
     const px = (lat, lng) => this.map.latLngToContainerPoint([lat, lng]);
-    const mid = this.map.getCenter(), r = Math.abs(px(mid.lat + CLEAR / 111195, mid.lng).y - px(mid.lat, mid.lng).y) * 1.35;
-    this.points.forEach(([a, b]) => {
+    const mid = this.map.getCenter(), r = Math.abs(px(mid.lat + CLEAR / 111195, mid.lng).y - px(mid.lat, mid.lng).y) * 1.35 < 26 ? 26 : Math.abs(px(mid.lat + CLEAR / 111195, mid.lng).y - px(mid.lat, mid.lng).y) * 1.35; // 멀리서 봐도 길이 보이게
+    this.points.concat(this.extra || []).forEach(([a, b]) => {
       const p = px(a, b); if (p.x < -r || p.y < -r || p.x > size.x + r || p.y > size.y + r) return;
       const g = x.createRadialGradient(p.x, p.y, r * .45, p.x, p.y, r); g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
       x.fillStyle = g; x.beginPath(); x.arc(p.x, p.y, r, 0, 7); x.fill();
@@ -111,6 +133,7 @@ const World = {
     }
     x.globalCompositeOperation = "source-over"; x.textAlign = "center"; x.textBaseline = "middle"; x.font = "20px 'Do Hyeon', sans-serif";
     (this.stops || []).forEach((s, i) => { const p = px(s.lat, s.lng); x.fillStyle = "#18242E"; x.beginPath(); x.arc(p.x, p.y, 16, 0, 7); x.fill(); x.lineWidth = 2; x.strokeStyle = "#fff"; x.stroke(); x.fillStyle = "#fff"; x.fillText(i + 1, p.x, p.y + 1); });
+    if (this.extra && this.extra.length && !this.pos) { const p = px(START.lat, START.lng); x.fillStyle = "#FF7A59"; x.strokeStyle = "#fff"; x.lineWidth = 4; x.beginPath(); x.arc(p.x, p.y, 10, 0, 7); x.fill(); x.stroke(); }
     if (this.pos && !this.hideMe) { const p = px(this.pos.lat, this.pos.lng); x.fillStyle = "#FF7A59"; x.strokeStyle = "#fff"; x.lineWidth = 4; x.beginPath(); x.arc(p.x, p.y, 10, 0, 7); x.fill(); x.stroke(); }
   }
 };

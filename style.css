@@ -53,3 +53,4 @@ article { padding: 12px 0; border-top: 2px dotted #5C7F68; } article > div { dis
 .next p b { font-weight: 700; } a.main { display: flex; align-items: center; justify-content: center; text-decoration: none; } .stick { position: sticky; bottom: 12px; z-index: 1; } .main:disabled { background: var(--peach); }
 footer { display: grid; gap: 8px; } footer .chip { width: 100%; } .veil { z-index: 5; }
 .shot { width: 100%; max-height: 220px; object-fit: cover; border-radius: 16px; margin-top: 8px; }
+.slot.tall { height: 300px; }

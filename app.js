@@ -53,9 +53,9 @@ const screens = {
     <section class="groups">${list.slice(0, 4).map((r) => `<button class="option" data-do="relax" data-value="${esc(JSON.stringify(r.change))}"><b>${r.label}</b><span>${r.now}</span></button>`).join("")}</section>
     <button class="main" data-do="go" data-value="plan">조건 처음부터 고르기</button></main>`; },
 
-  ticket: () => { const start = toMin(s.c.start), r = route(), at = s.started ? s.at + 1 : 0; return `<main class="screen">
+  ticket: () => { const start = toMin(s.c.start), r = route(); return `<main class="screen">
     <header><button class="link" data-do="${s.started ? "go" : "again"}" data-value="trip">${s.started ? "여행으로 돌아가기" : "조건 다시 고르기"}</button><h1>걸어간 만큼만<br>지도가 열려요</h1></header>
-    <section class="full">${fogMap(at, false, ui.open)}</section>
+    <section class="full"><div class="slot tall"></div></section>
     ${ui.open ? `<ol class="names">${r.map((p) => `<li>${esc(p.name)}</li>`).join("")}</ol>` : `<p>취향에 맞춘 ${r.filter((p) => liked(p, s.c)).length}곳, 의외의 ${r.filter((p) => !liked(p, s.c)).length}곳이 숨어 있어요.</p>`}
     <dl><div><dt>${day()} 출발</dt><dd>${s.c.start}</dd></div><div><dt>돌아오기</dt><dd>${toTime(start + HOURS[s.c.time])} 전</dd></div>
       <div><dt>예산</dt><dd>${s.c.budget} 이내</dd></div><div class="wide"><dt>챙길 것</dt><dd>${r.some((p) => !p.indoor) ? "겉옷, 교통카드" : "교통카드"}</dd></div></dl>
@@ -99,7 +99,12 @@ function render() {
   const same = f ? { do: f.do, value: f.value, key: f.key } : null;
   document.getElementById("app").innerHTML = screens[s.screen]();
   const slot = document.querySelector(".slot");
-  if (slot) { World.hideMe = s.screen === "record"; World.mount(slot, route().slice(0, s.at + 1), s.screen === "record"); hud(); }
+  if (slot) {
+    const ticket = s.screen === "ticket", all = ticket && ui.open, stops = all ? route() : route().slice(0, s.at + 1);
+    World.hideMe = s.screen === "record";
+    World.mount(slot, stops, all || s.screen === "record" ? "stops" : ticket ? "area" : "", all ? [START, ...route()] : ticket ? [START] : []);
+    hud();
+  }
   if (same) { const b = [...document.querySelectorAll("[data-do]")].find((x) => x.dataset.do === same.do && x.dataset.value === same.value && x.dataset.key === same.key); if (b) b.focus({ preventScroll: true }); }
   ui.moving = false;
   save();
@@ -180,7 +185,7 @@ const actions = {
   relax: (v) => { Object.assign(s.c, JSON.parse(v)); draw(); },
   sos: () => { ui.sos = true; render(); }, sosClose: () => { ui.sos = false; render(); },
  sosOpen: () => { ui.sos = false; ui.open = true; go("ticket"); },
-  reset: () => { World.stop(); ui.wipe = false; ui.zone = ""; const c = s.c; s = fresh(); s.c = { ...c, date: today() }; go("plan"); },
+  reset: () => { World.stop(); ui.wipe = false; ui.zone = ""; const c = s.c; s = fresh(); s.c = { ...c, date: today() }; World.load("gps"); go("plan"); },
   choose: (v, key) => {
     const old = s.c[key];
     s.c[key] = Array.isArray(old) ? (old.includes(v) ? old.filter((x) => x !== v) : [...old, v]) : v; render();
@@ -202,5 +207,5 @@ if (s.started) {
   World.load(s.mode);
   const here = route()[s.at] || START;
   if (s.mode === "demo") World.visit({ lat: here.lat, lng: here.lng }); else if (s.at < 2) World.startGps();
-}
+} else World.load("gps"); // 전에 실제로 걸었던 곳은 티켓 지도에도 보임
 render();
