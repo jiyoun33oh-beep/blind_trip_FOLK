@@ -1,5 +1,15 @@
 // [팀원 2 전용] 여행 준비: 예산안과 떠나기 전 확인
 // 금액은 모두 한 사람 기준 어림값입니다. 계산 기준은 draw.js의 costs()에 있습니다.
+// 출발할 수 있는 주요 기차역(대략적인 위치). 첫 번째가 처음 값
+const STATIONS = {
+  "수도권": [["서울역", 37.5547, 126.9707], ["용산역", 37.5299, 126.9648], ["청량리역", 37.5802, 127.0479], ["수서역", 37.4874, 127.1015], ["광명역", 37.4165, 126.8849], ["수원역", 37.2659, 126.9999]],
+  "강원": [["춘천역", 37.8848, 127.7170], ["강릉역", 37.7637, 128.8990]],
+  "충청": [["천안아산역", 36.7946, 127.1045], ["오송역", 36.6200, 127.3275], ["대전역", 36.3324, 127.4345]],
+  "전라": [["익산역", 35.9403, 126.9464], ["전주역", 35.8497, 127.1617], ["광주송정역", 35.1376, 126.7910], ["목포역", 34.7911, 126.3866], ["순천역", 34.9457, 127.5033], ["여수엑스포역", 34.7530, 127.7480]],
+  "경상": [["동대구역", 35.8795, 128.6285], ["포항역", 36.0717, 129.3420], ["경주역", 35.7983, 129.1389], ["울산역", 35.5515, 129.1386], ["부산역", 35.1151, 129.0413], ["창원중앙역", 35.2415, 128.7010], ["진주역", 35.1508, 128.1180]]
+};
+const stationOf = (name) => { const [n, lat, lng] = Object.values(STATIONS).flat().find((x) => x[0] === name) || STATIONS["수도권"][0]; return { name: n, lat, lng }; };
+const stationList = (now) => Object.entries(STATIONS).map(([area, list]) => `<optgroup label="${area}">${list.map(([n]) => `<option${n === now ? " selected" : ""}>${n}</option>`).join("")}</optgroup>`).join("");
 const Prep = {
   // 티켓에 나오는 준비 과정: 1 도시만 열기, 2 기차표와 숙소 찾기, 3 예산 확정
   budget(c, route) {
@@ -67,7 +77,7 @@ const Prep = {
     const start = REGIONS.find((x) => distance(c.from, x.station) < 60000), area = INN_AT[r.id].name, town = area.startsWith(r.name) ? area : r.name + " " + area;
     const list = [
       near ? ["go", "가는 길", [["대중교통 길찾기", "https://map.kakao.com/link/to/" + encodeURIComponent(st.name) + "," + st.lat + "," + st.lng]]]
-        : ["go", "왕복 기차표", [["요금과 시간표", web((start ? start.name + " " : "") + r.name + " 기차 시간표 요금")], ["코레일 예매", "https://www.korail.com"]]],
+        : ["go", "왕복 기차표", [["요금과 시간표", web((c.from.name !== "현위치" ? c.from.name + " " : start ? start.name + " " : "") + st.name + " 기차 시간표 요금")], ["코레일 예매", "https://www.korail.com"]]],
       ...(isNight(c) ? [["stay", "숙소, " + area + " 근처", [["여기어때에서 찾기", this.stays(c, town)], ["지도에서 보기", map(town + " " + innKind(c))]]]] : [])
     ];
     return `<section class="prep"><h2>떠나기 전에 확인</h2>${list.map(([id, name, links]) => `<div><p><b>${name}</b>${links.map(([label, url]) => `<a style="margin-right:14px" href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}</a>`).join("")}</p><button class="chip" aria-pressed="${done.includes(id)}" aria-label="${name} 확인함" data-do="prep" data-value="${id}">${done.includes(id) ? "확인함" : "확인 전"}</button></div>`).join("")}

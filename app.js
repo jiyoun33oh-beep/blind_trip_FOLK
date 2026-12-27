@@ -4,13 +4,13 @@ const KEY = "blind-trip-3";
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const fresh = () => ({
   screen: "home",
-  c: { date: today(), start: "09:00", time: "당일", budget: "10만원", inn: "게스트하우스", from: { ...START }, avoid: [], pace: "느긋하게", tastes: ["자연", "먹거리"], meet: "혼자 할래요" },
+  c: { date: today(), start: "09:00", time: "당일", budget: "10만원", inn: "게스트하우스", from: stationOf(), avoid: [], pace: "느긋하게", tastes: ["자연", "먹거리"], meet: "혼자 할래요" },
   ids: [], city: 0, at: -1, notes: ["", "", ""], changed: [], started: false, mode: "gps" // city: 0 비밀, 1 도시 공개, 2 도시 도착
 });
 let s = fresh();
 let ui = { open: false, sos: false, zone: "", wipe: false, photos: [null, null, null], info: "", finding: false, rain: false, thinking: false, message: "", mood: "", said: "", asked: "", moving: false, check: null }; // 저장하지 않는 값
 let contact = ""; // 비상 연락처는 개인정보라 저장하지 않음
-try { const saved = JSON.parse(localStorage.getItem(KEY)); if (saved && saved.c && saved.c.from) s = saved; if (!s.started && s.c.from.name === "현위치") s.c.from = { ...START }; } catch (e) {}
+try { const saved = JSON.parse(localStorage.getItem(KEY)); if (saved && saved.c && saved.c.from) s = saved; if (!s.started) s.c.from = stationOf(s.c.from.name); } catch (e) {}
 s.c.inn = innKind(s.c); // 예전에 저장된 조건에는 숙소 종류가 없음
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} };
 
@@ -63,7 +63,7 @@ const screens = {
       <div class="bar"><button class="link" data-do="go" data-value="home">${icon("back")}내 지도로 돌아가기</button>${steps(1)}</div>
       ${card("calendar", "언제 떠날까요?", `<div class="two"><label>떠나는 날<input type="date" data-c="date" value="${s.c.date}"></label><label>출발 시각<input type="time" data-c="start" value="${s.c.start}"></label></div>`)}
       ${card("pin", "어디서 출발하나요?", `<div class="two"><button class="pick" aria-pressed="${s.c.from.name === "현위치"}" data-do="locate"><span>${ui.finding ? "찾는 중" : "현위치"}</span></button>
-        <select aria-label="출발할 역 고르기" id="from"><option value="">역 고르기</option>${REGIONS.map((r) => `<option value="${r.id}"${s.c.from.name === r.station.name ? " selected" : ""}>${r.station.name}</option>`).join("")}</select></div>
+        <select aria-label="출발할 역 고르기" id="from"><option value="">역 고르기</option>${stationList(s.c.from.name)}</select></div>
         <small aria-live="polite">${esc(ui.info || "현위치는 거리 계산에만 쓰고, 저장하는 이미지나 링크에는 넣지 않아요.")}</small>`)}
       ${card("clock", "쓸 수 있는 시간", chips("time", Object.keys(HOURS), "three", (x) => (x === "1박 2일" ? "하룻밤 묵기" : "최대 " + span(HOURS[x]))))}
       ${isNight(s.c) ? card("home", "어디서 묵을까요?", chips("inn", Object.keys(INNS), "three", (x) => "약 " + innCost(s.c, x) / 10000 + "만원") + `<small>숙소 종류를 정하면 여기에 맞춰 움직여요. 첫날 두 곳을 들르고 숙소에서 쉰 뒤, 둘째 날 한 곳을 보고 돌아와요. 동네는 도시와 함께 비밀이에요.</small>`, "혼자 1박") : ""}
@@ -368,7 +368,7 @@ const actions = {
   sos: () => { ui.sos = true; render(); const b = document.querySelector(".veil a, .veil button"); if (b) b.focus({ preventScroll: true }); }, sosClose: () => { ui.sos = false; render(); const b = document.querySelector(".sos"); if (b) b.focus({ preventScroll: true }); World.onMove(); },
  sosOpen: () => { ui.sos = false; ui.open = true; go("ticket"); },
   ...Home.actions, ...Prep.actions,
-  reset: () => { World.stop(); Home.mode = s.mode; Home.city = ""; Home.sure = false; ui.wipe = false; ui.zone = ""; const c = s.c; s = fresh(); s.c = { ...c, date: today(), from: c.from.name === "현위치" ? { ...START } : c.from }; World.load(Home.mode); go("home"); },
+  reset: () => { World.stop(); Home.mode = s.mode; Home.city = ""; Home.sure = false; ui.wipe = false; ui.zone = ""; const c = s.c; s = fresh(); s.c = { ...c, date: today(), from: stationOf(c.from.name) }; World.load(Home.mode); go("home"); },
   choose: (v, key) => {
     const old = s.c[key];
     s.c[key] = Array.isArray(old) ? (old.includes(v) ? old.filter((x) => x !== v) : [...old, v]) : v; render();
@@ -379,7 +379,7 @@ themeName();
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-do]"); if (b) actions[b.dataset.do](b.dataset.value, b.dataset.key); });
 document.addEventListener("change", (e) => {
   if (e.target.id !== "from") return;
-  const r = REGIONS.find((x) => x.id === e.target.value); s.c.from = r ? { ...r.station } : { ...START }; ui.info = s.c.from.name + "에서 출발해요."; render();
+  s.c.from = stationOf(e.target.value); ui.info = s.c.from.name + "에서 출발해요."; render();
 });
 document.addEventListener("keydown", (e) => { if (e.key !== "Escape") return; if (ui.sos) actions.sosClose(); else if (ui.check) actions.checkClose(); });
 document.addEventListener("submit", (e) => { e.preventDefault(); if (ui.thinking) return;
