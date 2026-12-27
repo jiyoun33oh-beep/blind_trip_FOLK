@@ -42,9 +42,9 @@ function coverArt() {
     const spots = [[158, 148], [232, 214], [288, 126]];
     coverCache = `<defs><radialGradient id="glow"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
       <mask id="lamp" maskUnits="userSpaceOnUse" x="-100" y="-100" width="600" height="600"><circle class="lamp" r="58" fill="url(#glow)"/></mask></defs>
-      <rect x="-100" y="-100" width="600" height="600" fill="#101010"/>${land}
-      <g class="open" mask="url(#lamp)"><rect x="-100" y="-100" width="600" height="600" fill="#1C1C1C"/>${land}</g>
-      <path class="trail" d="M112 238C108 196 124 160 158 148S196 216 232 214 262 140 288 126"/><circle cx="112" cy="238" r="3.2" fill="#CFE66E"/>
+      <rect x="-100" y="-100" width="600" height="600" style="fill:var(--bg)"/>${land}
+      <g class="open" mask="url(#lamp)"><rect x="-100" y="-100" width="600" height="600" style="fill:var(--bg-2)"/>${land}</g>
+      <path class="trail" d="M112 238C108 196 124 160 158 148S196 216 232 214 262 140 288 126"/><circle cx="112" cy="238" r="3.2" style="fill:var(--accent)"/>
       ${spots.map(([x, y]) => `<g class="spot"><circle cx="${x}" cy="${y}" r="7.5"/><text x="${x}" y="${y + 3}">?</text></g>`).join("")}`;
   }
   // 버튼을 눌러 화면을 다시 그려도 빛의 위치가 이어지게 함

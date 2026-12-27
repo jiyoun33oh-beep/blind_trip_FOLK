@@ -212,14 +212,16 @@ const World = {
     const size = this.map.getSize(), k = Math.min(2, devicePixelRatio || 1), c = this.fog, x = c.getContext("2d");
     if (c.width !== size.x * k || c.height !== size.y * k) { c.width = size.x * k; c.height = size.y * k; }
     x.setTransform(k, 0, 0, k, 0, 0); x.clearRect(0, 0, size.x, size.y);
-    // 전국 지도는 윤곽이 보이게 안개를 조금 옅게
-    x.fillStyle = this.view === "nation" ? "rgba(16,16,16,.7)" : "rgba(16,16,16,.86)"; x.fillRect(0, 0, size.x, size.y);
+    // 새로 걷힌 곳은 0.7초 동안 번지듯 열림
+    const now = performance.now(), calm = matchMedia("(prefers-reduced-motion: reduce)").matches; let moving = false;
+    const ease = (from, ms) => { const t = calm || !from ? 1 : Math.min(1, (now - from) / ms); if (t < 1) moving = true; return 1 - (1 - t) ** 3; };
+    // 다크모드는 검은 안개, 화이트모드는 베이지 안개. 전국 지도는 윤곽이 보이게 조금 옅게. 테마를 바꾸면 0.3초 동안 이어지듯 바뀜
+    const light = document.documentElement.dataset.theme === "light", lit = light ? ease(this.themeAt, 300) : 1 - ease(this.themeAt, 300), mix = (a, b) => a + (b - a) * lit;
+    x.fillStyle = "rgba(" + [[16, 232], [16, 229], [16, 218]].map(([a, b]) => Math.round(mix(a, b))) + "," + (this.view === "nation" ? mix(.7, .8) : mix(.86, .94)).toFixed(3) + ")"; x.fillRect(0, 0, size.x, size.y);
     x.globalCompositeOperation = "destination-out";
     const px = (lat, lng) => this.map.latLngToContainerPoint([lat, lng]);
     const mid = this.map.getCenter(), r = Math.abs(px(mid.lat + CLEAR / 111195, mid.lng).y - px(mid.lat, mid.lng).y) * 1.35 < 26 ? 26 : Math.abs(px(mid.lat + CLEAR / 111195, mid.lng).y - px(mid.lat, mid.lng).y) * 1.35; // 멀리서 봐도 길이 보이게
-    // 새로 걷힌 곳은 0.7초 동안 번지듯 열림
-    const now = performance.now(), calm = matchMedia("(prefers-reduced-motion: reduce)").matches, full = r; let moving = false;
-    const ease = (from, ms) => { const t = calm || !from ? 1 : Math.min(1, (now - from) / ms); if (t < 1) moving = true; return 1 - (1 - t) ** 3; };
+    const full = r;
     this.points.concat(this.extra || []).forEach(([a, b], i) => {
       const p = px(a, b); if (p.x < -full || p.y < -full || p.x > size.x + full || p.y > size.y + full) return;
       const r = full * (.25 + .75 * ease(this.born[i], 700));
@@ -239,17 +241,17 @@ const World = {
     const dot = (p, radius, fill, line, edge) => { x.beginPath(); x.arc(p.x, p.y, radius, 0, 7); x.fillStyle = fill; x.fill(); if (line) { x.lineWidth = line; x.strokeStyle = edge || "#CFE66E"; x.stroke(); } };
     (this.stops || []).forEach((s, i, all) => {
       const p = px(s.lat, s.lng), fresh = !this.view && i === all.length - 1 && this.foundAt;
-      if (fresh) { const t = ease(this.foundAt, 1100); if (t < 1) { x.beginPath(); x.arc(p.x, p.y, 14 + 54 * t, 0, 7); x.lineWidth = 1.5; x.strokeStyle = "rgba(207,230,110," + (1 - t) + ")"; x.stroke(); } }
+      if (fresh) { const t = ease(this.foundAt, 1100); if (t < 1) { x.beginPath(); x.arc(p.x, p.y, 14 + 54 * t, 0, 7); if (light) { x.lineWidth = 5; x.strokeStyle = "rgba(85,101,38," + (1 - t) * .6 + ")"; x.stroke(); } x.lineWidth = light ? 3 : 1.5; x.strokeStyle = "rgba(207,230,110," + (1 - t) + ")"; x.stroke(); } }
       dot(p, 14 * (fresh ? .4 + .6 * ease(this.foundAt, 500) : 1), "#101010", 1.5); x.fillStyle = "#CFE66E"; x.fillText(i + 1, p.x, p.y + 1);
     });
     (this.flags || []).forEach((f) => {
       const p = px(f.lat, f.lng), h = 30; x.lineJoin = "round"; x.lineCap = "round"; dot(p, 3.5, "#101010", 1.5);
-      x.strokeStyle = "#CFE66E"; x.lineWidth = 1.8; x.beginPath(); x.moveTo(p.x, p.y - 4); x.lineTo(p.x, p.y - h); x.stroke();
-      x.fillStyle = "#CFE66E"; x.beginPath(); x.moveTo(p.x, p.y - h); x.lineTo(p.x + 25, p.y - h + 8.5); x.lineTo(p.x, p.y - h + 17); x.closePath(); x.fill();
+      x.strokeStyle = light ? "#252820" : "#CFE66E"; x.lineWidth = 1.8; x.beginPath(); x.moveTo(p.x, p.y - 4); x.lineTo(p.x, p.y - h); x.stroke();
+      x.fillStyle = "#CFE66E"; x.beginPath(); x.moveTo(p.x, p.y - h); x.lineTo(p.x + 25, p.y - h + 8.5); x.lineTo(p.x, p.y - h + 17); x.closePath(); if (light) x.stroke(); x.fill();
       if (f.count) { x.fillStyle = "#101010"; x.font = "600 11px Rubik, sans-serif"; x.fillText(f.count, p.x + 8, p.y - h + 9); }
     });
     const me = this.hideMe ? null : this.pos ? this.pos : this.extra && this.extra.length ? { lat: this.extra[0][0], lng: this.extra[0][1] } : null;
-    if (me) { const p = px(me.lat, me.lng); const g = x.createRadialGradient(p.x, p.y, 4, p.x, p.y, 26); g.addColorStop(0, "rgba(207,230,110,.42)"); g.addColorStop(1, "rgba(207,230,110,0)"); dot(p, 26, g); dot(p, 7, "#CFE66E", 2.5, "#101010"); }
+    if (me) { const p = px(me.lat, me.lng); const g = x.createRadialGradient(p.x, p.y, 4, p.x, p.y, 26); const glow = light ? "rgba(110,132,40," : "rgba(207,230,110,"; g.addColorStop(0, glow + ".42)"); g.addColorStop(1, glow + "0)"); dot(p, 26, g); dot(p, 7, "#CFE66E", 2.5, "#101010"); }
     if (moving && !this.frame) this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw(); });
   }
 };

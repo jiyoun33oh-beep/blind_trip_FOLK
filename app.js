@@ -314,6 +314,14 @@ function react(mood) {
   ui.rain = false; ui.message = res.message; ui.mood = mood; ui.said = ""; render();
 }
 const actions = {
+  // 화면을 다시 그리지 않고 색만 바꿔서 여행, 채팅, 입력하던 글이 그대로 남음
+  theme: () => {
+    const root = document.documentElement, t = root.dataset.theme === "light" ? "dark" : "light";
+    root.classList.add("theming"); clearTimeout(ui.theming); ui.theming = setTimeout(() => root.classList.remove("theming"), 350);
+    root.dataset.theme = t; try { localStorage.setItem("blind-trip-theme", t); } catch (e) {}
+    document.querySelector("meta[name=theme-color]").content = t === "light" ? "#F5F2E9" : "#101010"; themeName();
+    World.themeAt = performance.now(); World.draw();
+  },
   go: (v) => { go(v); if (v === "trip") World.onMove(); }, draw, arrive: reach, inCity: reach, sleep: reach,
   checkClose: () => { ui.check = null; render(); World.onMove(); }, manual: () => { if (ui.check && ui.check.hand) { ui.check = null; land(); } },
   gpsRetry: () => World.startGps(), mapRetry: () => World.retryMap(render),
@@ -356,6 +364,8 @@ const actions = {
     s.c[key] = Array.isArray(old) ? (old.includes(v) ? old.filter((x) => x !== v) : [...old, v]) : v; render();
   }
 };
+const themeName = () => document.querySelector(".theme").setAttribute("aria-label", document.documentElement.dataset.theme === "light" ? "다크모드로 바꾸기" : "화이트모드로 바꾸기");
+themeName();
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-do]"); if (b) actions[b.dataset.do](b.dataset.value, b.dataset.key); });
 document.addEventListener("change", (e) => {
   if (e.target.id !== "from") return;
