@@ -20,6 +20,11 @@ const Prep = {
       <tfoot><tr><th scope="row">합계</th><td id="bill-total">${won(total)}</td></tr><tr><th scope="row" id="bill-name">${this.leftName(left)}</th><td id="bill-left">${won(Math.abs(left))}</td></tr></tfoot></table>
       <small>${distance(c.from, START) < 60000 && regionOf(route).id !== "seoul" ? "KTX 일반실 요금(할인 전)과 " : ""}한 끼 ${won(MEAL)}을 기준으로 계산했어요.${night ? " 숙소비는 혼자 묵을 때의 어림값이에요." : ""} 칸을 비우면 어림값으로 돌아가요.</small></section>`;
   },
+  // 여기어때 검색 결과로 연결. 동네, 떠나는 날부터 1박, 한 명이 미리 들어감
+  stays(c, town) {
+    const out = new Date(c.date + "T12:00Z"); out.setUTCDate(out.getUTCDate() + 1);
+    return "https://www.yeogi.com/domestic-accommodations?keyword=" + encodeURIComponent(town) + "&checkIn=" + c.date + "&checkOut=" + out.toISOString().slice(0, 10) + "&personal=1&freeForm=true";
+  },
   leftName: (left) => (left < 0 ? "예산에서 넘는 돈" : "남는 비상금"),
   // 금액을 적는 동안 화면 전체를 다시 그리지 않고 합계만 바꿈 (키보드가 닫히지 않게)
   type(box) {
@@ -39,11 +44,11 @@ const Prep = {
   // 도시를 연 뒤에만 보임. 앱이 빈자리를 아는 것은 아니므로 직접 확인하고 표시하게 함
   checks(c, route, done) {
     const r = regionOf(route), st = r.station, near = distance(c.from, st) < 30000, map = (w) => "https://map.kakao.com/link/search/" + encodeURIComponent(w), web = (w) => "https://search.naver.com/search.naver?query=" + encodeURIComponent(w);
-    const start = REGIONS.find((x) => distance(c.from, x.station) < 60000), stay = innOf(r).name + " " + innKind(c);
+    const start = REGIONS.find((x) => distance(c.from, x.station) < 60000), town = innOf(r).name.startsWith(r.name) ? innOf(r).name : r.name + " " + innOf(r).name;
     const list = [
       near ? ["go", "가는 길", [["대중교통 길찾기", "https://map.kakao.com/link/to/" + encodeURIComponent(st.name) + "," + st.lat + "," + st.lng]]]
         : ["go", "왕복 기차표", [["요금과 시간표", web((start ? start.name + " " : "") + r.name + " 기차 시간표 요금")], ["코레일 예매", "https://www.korail.com"]]],
-      ...(isNight(c) ? [["stay", "숙소, " + innOf(r).name + " 근처", [["가격 비교", web(stay + " 예약")], ["지도에서 보기", map(stay)]]]] : []),
+      ...(isNight(c) ? [["stay", "숙소, " + innOf(r).name + " 근처", [["여기어때에서 찾기", this.stays(c, town)], ["지도에서 보기", map(town + " " + innKind(c))]]]] : []),
       ["eat", "식당", [[st.name + " 근처 식당 보기", map(st.name + " 식당")]]]
     ];
     return `<section class="prep"><h2>떠나기 전에 확인</h2>${list.map(([id, name, links]) => `<div><p><b>${name}</b>${links.map(([label, url]) => `<a style="margin-right:14px" href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}</a>`).join("")}</p><button class="chip" aria-pressed="${done.includes(id)}" aria-label="${name} 확인함" data-do="prep" data-value="${id}">${done.includes(id) ? "확인함" : "확인 전"}</button></div>`).join("")}
