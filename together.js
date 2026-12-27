@@ -50,14 +50,23 @@ const Together = {
 
   nearby(friends) {
     if (!this.approved) return [];
-    return friends.filter(friend => friend.approved === true && friend.meters >= 0 && friend.meters <= 1000)
-      .sort((a, b) => a.meters - b.meters);
+    return friends.filter(friend => friend.approved === true &&
+      (friend.joined || (friend.meters >= 0 && friend.meters <= 1000)))
+      .sort((a, b) => (a.meters ?? Infinity) - (b.meters ?? Infinity));
   },
 
   distance(a, b) {
     const rad = Math.PI / 180;
     const lat = (a.lat + b.lat) * rad / 2;
     return 6371000 * Math.hypot((a.lat - b.lat) * rad, (a.lng - b.lng) * rad * Math.cos(lat));
+  },
+
+  distanceLabel(meters, close) {
+    if (close) return "가까이 있어요";
+    const bands = [10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
+    const band = bands.reduce((best, value) =>
+      Math.abs(value - meters) < Math.abs(best - meters) ? value : best);
+    return "약 " + band + "m";
   },
 
   endpoint: "/api/nearby",
@@ -107,6 +116,11 @@ const Together = {
         </div>
         <p role="status"></p>
         <div data-list style="display:grid;gap:8px"></div>
+        <section data-history hidden>
+          <h2>저장된 대화</h2>
+          <div data-records></div>
+          <p data-storage-error role="alert"></p>
+        </section>
         <div data-profile hidden>
           <h2 data-name></h2>
           <div data-chat role="log" style="max-height:25dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></div>
@@ -161,6 +175,8 @@ const Together = {
     };
     let session = null;
     let watch = null;
+    let chatting = false;
+    let locationVersion = 0;
     let timer = null;
     let locationFix = null;
     let selected = null;
@@ -168,9 +184,52 @@ const Together = {
     let busy = false;
     let stopped = false;
     const profiles = new Map();
+    const historyKey = "blind-trip-nearby-chats";
+    let history = [];
+    try {
+      const data = JSON.parse(localStorage.getItem(historyKey) || "[]");
+      if (Array.isArray(data)) history = data.filter(item => item && typeof item.id === "string" &&
+        typeof item.name === "string" && typeof item.text === "string").slice(0, 20);
+    } catch {}
+    const saveHistory = () => {
+      try {
+        localStorage.setItem(historyKey, JSON.stringify(history));
+        get("[data-storage-error]").textContent = "";
+      } catch {
+        get("[data-storage-error]").textContent = "이 브라우저에 대화를 저장하지 못했어요.";
+      }
+    };
+    const archive = (id, profile) => {
+      if (!profile.joined) return;
+      const person = friends.find(friend => friend.id === id);
+      if (!person) return;
+      const text = [profile.inviteText, ...profile.lines].filter(Boolean).join("\n");
+      if (history.some(item => item.id === id && item.text === text && item.name === person.name)) return;
+      history = [{ id, name: person.name, text, date: new Date().toLocaleString("ko-KR") },
+        ...history.filter(item => item.id !== id)].slice(0, 20);
+      saveHistory();
+    };
+    const renderHistory = () => {
+      const records = get("[data-records]");
+      records.replaceChildren();
+      for (const item of history) {
+        const details = document.createElement("details");
+        const title = document.createElement("summary");
+        title.textContent = item.name + " · " + item.date;
+        title.style.cssText = "cursor:pointer;padding:12px 0";
+        const content = document.createElement("p");
+        content.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;background:white;color:#18242e;padding:14px;border-radius:14px";
+        content.textContent = item.text;
+        details.append(title, content);
+        records.append(details);
+      }
+    };
     const render = () => {
       const current = friends.find(f => f.id === selected);
       if (!current) selected = null;
+      const showHistory = !this.approved && (history.length > 0 || !!get("[data-storage-error]").textContent);
+      get("[data-history]").hidden = !showHistory;
+      if (showHistory) renderHistory();
       get("[data-profile]").hidden = !current;
       const setup = get("[data-setup]");
       setup.hidden = !!current;
@@ -184,7 +243,8 @@ const Together = {
       list.replaceChildren();
       if (current) {
         const profile = profiles.get(current.id);
-        get("[data-name]").textContent = profile.incoming ? current.name : current.name + " · 약 " + current.meters + "m";
+        get("[data-name]").textContent = profile.incoming || profile.joined ? current.name :
+          current.name + " · " + this.distanceLabel(current.meters, current.close);
         const chat = get("[data-chat]");
         const text = profile.lines.join("\n");
         if (chat.textContent !== text) {
@@ -208,20 +268,35 @@ const Together = {
         row.className = "chip";
         row.style.cssText = "background:var(--mint);color:var(--ink);text-align:left;overflow-wrap:anywhere";
         const profile = profiles.get(friend.id);
-        row.textContent = friend.name + " · 약 " + friend.meters + "m" +
+        row.textContent = friend.name + " · " + (profile.joined ? "대화 중" : this.distanceLabel(friend.meters, friend.close)) +
           (profile.incoming ? " · 초대 도착" : profile.unread ? " · 새 메시지" : "");
         row.onclick = () => {
           field.value = "";
           selected = friend.id;
           profile.unread = false;
+          if (profile.joined) pauseLocation();
           render();
         };
         list.append(row);
       }
     };
-    const stop = message => {
-      this.approved = false;
+    const clearLocation = () => {
+      locationVersion++;
       if (watch !== null) navigator.geolocation.clearWatch(watch);
+      watch = locationFix = null;
+    };
+    const pauseLocation = () => {
+      if (chatting) return;
+      chatting = true;
+      clearLocation();
+      status.textContent = "";
+      poll();
+    };
+    const stop = message => {
+      for (const [id, profile] of profiles) archive(id, profile);
+      this.approved = false;
+      chatting = false;
+      clearLocation();
       clearInterval(timer);
       watch = timer = locationFix = selected = null;
       friends = [];
@@ -265,38 +340,46 @@ const Together = {
           }
         }
       }
+      if (selected && profiles.get(selected)?.joined && sheet.open) pauseLocation();
+      for (const [id, profile] of profiles) archive(id, profile);
+      if (chatting && !profiles.get(selected)?.joined) {
+        chatting = false;
+        startLocation();
+      }
       status.textContent = friends.length ? "" : "지금 1km 안에 검색을 켠 사람이 없어요.";
       render();
     };
     const poll = async () => {
-      if (!session || busy || !locationFix) return;
-      if (Date.now() - locationFix.time > 60000) {
+      if (!session || busy || (!chatting && !locationFix)) return;
+      if (!chatting && Date.now() - locationFix.time > 60000) {
         locationFix = null;
         friends = [];
         status.textContent = "현재 위치를 다시 확인하고 있어요.";
         render();
-        const active = session;
+        const version = locationVersion;
         navigator.geolocation.getCurrentPosition(
-          position => { if (active === session) receivePosition(position); },
-          () => { if (active === session) locationError(); },
+          position => { if (version === locationVersion) receivePosition(position); },
+          () => { if (version === locationVersion) locationError(); },
           { maximumAge: 0, timeout: 20000 }
         );
         return;
       }
       const active = session;
+      const inChat = chatting;
       busy = true;
       try {
-        const data = await this.request({ action: "search", session: active, ...locationFix,
-          name: savedName || "여행자" });
-        if (active === session && locationFix) update(data);
+        const data = await this.request(inChat ? { action: "chat", session: active } :
+          { action: "search", session: active, ...locationFix, name: savedName || "여행자" });
+        if (active === session && chatting === inChat && (inChat || locationFix)) update(data);
       } catch {
-        if (active === session) stop("주변 검색 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.");
+        if (active === session && inChat) status.textContent = "연결을 다시 확인하고 있어요.";
+        else if (active === session && !chatting) stop("주변 검색 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.");
       } finally {
         if (active === session) busy = false;
       }
     };
     const receivePosition = ({ coords, timestamp }) => {
-      if (!this.approved || !session) return;
+      if (!this.approved || !session || chatting) return;
       if (coords.accuracy > 100) {
         locationFix = null;
         friends = [];
@@ -304,11 +387,20 @@ const Together = {
         render();
         return;
       }
-      locationFix = { lat: coords.latitude, lng: coords.longitude, time: timestamp };
+      locationFix = { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy, time: timestamp };
       poll();
     };
     const locationError = () => {
       if (session) stop("브라우저의 위치 권한을 확인해 주세요.");
+    };
+    const startLocation = () => {
+      const version = ++locationVersion;
+      status.textContent = "내 위치를 확인하고 있어요.";
+      watch = navigator.geolocation.watchPosition(position => {
+        if (version === locationVersion) receivePosition(position);
+      }, () => {
+        if (version === locationVersion) locationError();
+      }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
     };
     toggle.onclick = () => {
       if (this.approved) return stop("검색을 껐어요.");
@@ -318,15 +410,8 @@ const Together = {
       }
       this.approved = true;
       session = crypto.randomUUID();
-      const active = session;
-      status.textContent = "내 위치를 확인하고 있어요.";
+      startLocation();
       render();
-      watch = navigator.geolocation.watchPosition(({ coords, timestamp }) => {
-        if (active !== session) return;
-        receivePosition({ coords, timestamp });
-      }, () => {
-        if (active === session) locationError();
-      }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
       timer = setInterval(poll, 2500);
     };
     const act = async action => {
@@ -353,7 +438,9 @@ const Together = {
         if (action === "accept" || action === "decline") {
           profile.incoming = false;
           profile.joined = action === "accept";
+          if (profile.joined && selected === target && sheet.open) pauseLocation();
         }
+        archive(target, profile);
         render();
       } catch {
         if (active === session) status.textContent = "전송하지 못했어요. 다시 시도해 주세요.";
@@ -379,6 +466,10 @@ const Together = {
       if (!this.approved) return destroy();
       selected = null;
       field.value = "";
+      if (chatting) {
+        chatting = false;
+        startLocation();
+      }
       render();
     };
     window.addEventListener("pagehide", destroy);
@@ -458,18 +549,26 @@ function startNearbyServer() {
       sessions.set(session, me);
       people.set(me.id, me);
     }
-    Object.assign(me, { lat, lng, name: name.trim(), seen: Date.now() });
+    const accuracy = Number.isFinite(body.accuracy) && body.accuracy >= 0 && body.accuracy <= 100 ? body.accuracy : null;
+    Object.assign(me, { lat, lng, accuracy, name: name.trim(), seen: Date.now(), chatting: false });
+    return results(me);
+  }
+  function results(me) {
     const friends = [];
     for (const other of people.values()) {
       if (other === me) continue;
-      const meters = Together.distance(me, other);
+      const link = me.links.get(other.id);
+      if (link !== "joined" && (me.chatting || other.chatting)) continue;
+      const meters = link === "joined" ? null : Together.distance(me, other);
       if (meters > 1000) {
         me.links.delete(other.id);
         other.links.delete(me.id);
         continue;
       }
-      const link = me.links.get(other.id);
-      friends.push({ id: other.id, name: other.name, approved: true, meters: Math.max(10, Math.round(meters / 10) * 10),
+      friends.push({ id: other.id, name: other.name, approved: true,
+        meters,
+        close: meters !== null && me.accuracy !== null && other.accuracy !== null &&
+          meters <= me.accuracy + other.accuracy,
         incoming: link === "incoming", outgoing: link === "outgoing", joined: link === "joined" });
     }
     const events = me.events.splice(0);
@@ -481,12 +580,20 @@ function startNearbyServer() {
     if (typeof session !== "string" || !/^[a-f0-9-]{36}$/.test(session)) return null;
     const me = sessions.get(session);
     if (action === "search") return search(body, me);
+    if (action === "chat") {
+      if (!me) return { friends: [], events: [] };
+      me.chatting = true;
+      me.seen = Date.now();
+      return results(me);
+    }
     if (action === "leave") {
       if (me) remove(me);
       return { ok: true };
     }
     const other = people.get(target);
-    if (!me || !other || me === other || Together.distance(me, other) > 1000) return { ok: false };
+    if (!me || !other || me === other) return { ok: false };
+    const joined = me.links.get(target) === "joined";
+    if (!joined && (me.chatting || other.chatting || Together.distance(me, other) > 1000)) return { ok: false };
     const event = { id: me.id, action };
     if (action === "message" || action === "invite") {
       const text = message ?? "";
