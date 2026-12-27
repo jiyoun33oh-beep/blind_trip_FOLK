@@ -2,7 +2,7 @@
 // API 키는 절대 이 파일에 쓰지 마세요. 서버(api/understand.js)에만 둡니다.
 // 여행 화면의 상황 버튼 자리(.talk)를 채팅창으로 바꿔 끼웁니다. app.js는 고치지 않습니다.
 const AI = {
-  ready: false, // true로 바꾸면 모두에게 켜집니다. 내 PC(localhost)에서는 false여도 채팅이 보입니다.
+  ready: true, // false로 바꾸면 채팅이 꺼지고 원래 상황 버튼이 나옵니다. 내 PC(localhost)에서는 false여도 채팅이 보입니다.
   url: "https://blindtripfolk.vercel.app/api/understand", // Vercel 배포 주소
   log: [], offer: null, before: null, rainAt: null, turn: 0, // 대화, 제안 중인 조건, 되돌릴 일정
   HELLO: "지금 어때요? 날씨, 몸 상태, 하고 싶은 것을 편하게 말해 주세요.",
