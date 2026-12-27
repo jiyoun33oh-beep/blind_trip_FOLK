@@ -7,7 +7,7 @@ const Log = {
     const log = this.all(mode), old = log[id] || {}; log[id] = { date, note: note || (old.date === date ? "" : old.note) || "" };
     try { localStorage.setItem(this.key(mode), JSON.stringify(log)); } catch (e) {}
   },
-  clear(mode) { try { localStorage.removeItem(this.key(mode)); } catch (e) {} }
+  clear(mode) { Photo.clear(mode); try { localStorage.removeItem(this.key(mode)); } catch (e) {} }
 };
 const Home = {
   city: "", // 자세히 보는 도시. 비어 있으면 전국
@@ -19,6 +19,7 @@ const Home = {
     const seen = this.places(), cities = REGIONS.filter((r) => seen.some((p) => p.region === r.id)), city = cities.find((r) => r.id === this.city);
     if (!city) this.city = "";
     const rate = Math.round(seen.length / PLACES.length * 100), demo = Object.keys(Log.all("demo")).length > 0, left = REGIONS.length - cities.length;
+    const list = city ? seen.filter((p) => p.region === city.id) : [...seen].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6); // 전국에서는 최근 6곳
     const day = (d) => Number(d.slice(5, 7)) + "월 " + Number(d.slice(8)) + "일";
     return `<main class="screen home">
     <header><div class="top"><div class="logo"><b>BLIND</b> TRIP</div>${this.mode === "demo" ? "<strong>시연 기록</strong>" : ""}</div>
@@ -27,11 +28,11 @@ const Home = {
     <section class="status"><dl><div><dt>만난 도시</dt><dd>${cities.length} / ${REGIONS.length}</dd></div><div><dt>찾은 장소</dt><dd>${seen.length} / ${PLACES.length}</dd></div><div><dt>탐색률</dt><dd>${rate}%</dd></div></dl>
       <div class="gauge" role="img" aria-label="탐색률 ${rate}퍼센트"><i style="width:${seen.length ? Math.max(3, rate) : 0}%"></i></div></section>
     ${cities.length ? `<div class="wrap"><button class="chip" aria-pressed="${!city}" data-do="homeCity" data-value="">전국</button>${cities.map((r) => `<button class="chip" aria-pressed="${city === r}" data-do="homeCity" data-value="${r.id}">${r.name}</button>`).join("")}</div>` : `<p>첫 여행을 마치면 지나온 도시에 깃발이 꽂혀요.</p>`}
-    ${city ? `<section class="visits">${seen.filter((p) => p.region === city.id).map((p) => `<article><div><b>${esc(p.name)}</b><span>${day(p.date)}</span></div>${p.note ? `<p>${esc(p.note)}</p>` : ""}</article>`).join("")}</section>`
-      : cities.length && left ? `<p>아직 안개 속에 도시 ${left}곳이 남아 있어요.</p>` : ""}
+    ${list.length ? `<section class="visits"><h2>${city ? city.name + "의 추억" : "나의 추억"}</h2>${list.map((p) => { const img = Photo.get(this.mode, p.id); return `<article><div><b>${esc(p.name)}</b><span>${city ? "" : REGIONS.find((r) => r.id === p.region).name + " "}${day(p.date)}</span></div>${p.note ? `<p>${esc(p.note)}</p>` : ""}${img ? `<img class="shot" style="margin-top:10px" src="${esc(img)}" alt="${esc(p.name)}에서 남긴 사진">` : ""}</article>`; }).join("")}</section>${!city && seen.length > list.length ? `<p>도시를 고르면 그곳의 추억을 모두 볼 수 있어요.</p>` : ""}` : ""}
+    ${!city && cities.length && left ? `<p>아직 안개 속에 도시 ${left}곳이 남아 있어요.</p>` : ""}
     <footer><button class="main stick" data-do="go" data-value="plan">모르는 도시로 떠나기</button>
       ${demo || this.mode === "demo" ? `<button class="link center" data-do="homeMode">${this.mode === "demo" ? "내 실제 기록 보기" : "시연 기록 보기"}</button>` : ""}
-      ${seen.length ? `<button class="link center" data-do="homeClear">${this.sure ? "한 번 더 누르면 깃발과 걸은 길이 모두 사라져요" : (this.mode === "demo" ? "시연" : "내") + " 기록 지우기"}</button>` : ""}</footer></main>`;
+      ${seen.length ? `<button class="link center" data-do="homeClear">${this.sure ? "한 번 더 누르면 깃발, 글, 사진, 걸은 길이 모두 사라져요" : (this.mode === "demo" ? "시연" : "내") + " 기록 지우기"}</button>` : ""}</footer></main>`;
   },
   // 전국에서는 도시마다 깃발 하나, 도시를 고르면 장소마다 깃발 하나
   mount(slot) {
